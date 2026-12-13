@@ -53,6 +53,12 @@ an ARD catalog, an API catalog and a read-only MCP server. Defaults are chosen t
 
    Open http://localhost:3000/agent-ready/.preview to compare each page with its markdown.
 
+6. Fix what `check` reports. Run it from the project folder: every lost point lists What, Why, Where (the
+   file in this project) and How (a snippet), biggest gain first. `--report` writes the same audit to
+   `.agent-ready/report.md` (plus `scores.json` and `badge.svg`) and compares with the previous run, so
+   you can show the user the before and after. Items marked "auto-fix" are handled by `npx agent-ready init`;
+   JSON-LD, server rendering and real 404s are changes to the user's own pages.
+
 ## Express / Node.js
 
 ```bash

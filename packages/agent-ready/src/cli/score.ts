@@ -6,17 +6,18 @@
  * lowers the score. The checks follow what agents actually do and what public scanners (Cloudflare's
  * isitagentready.com, agent-readiness-cli) test.
  *
- *   markdown-accept   20  Markdown via `Accept: text/markdown` (content negotiation is what agents use first)
- *   llms-txt          15  /llms.txt exists, starts with an H1, links to pages
- *   markdown-suffix   10  Markdown via the `.md` URL suffix (`/` → `/index.md`)
- *   robots            10  robots.txt does not block AI crawlers/agents (proportional to bots allowed)
- *   json-ld            8  JSON-LD structured data in the raw HTML
- *   ssr-ratio          8  Content is server-rendered (raw HTML text vs. browser-rendered text >= 50%)
+ *   markdown-accept   18  Markdown via `Accept: text/markdown` (content negotiation is what agents use first)
+ *   llms-txt          14  /llms.txt exists, starts with an H1, links to pages
+ *   markdown-suffix    9  Markdown via the `.md` URL suffix (`/` → `/index.md`)
+ *   robots             9  robots.txt does not block AI crawlers/agents (proportional to bots allowed)
+ *   sitemap            8  A valid sitemap.xml (or sitemap.md), referenced from robots.txt, whose URLs load
+ *   json-ld            7  JSON-LD structured data in the raw HTML
+ *   ssr-ratio          7  Content is server-rendered (raw HTML text vs. browser-rendered text >= 50%)
+ *   mcp                6  MCP server card at /.well-known/mcp/server-card.json and an endpoint that answers `initialize`
  *   markdown-headers   5  The markdown response sends `Vary: Accept` and a canonical Link (safe caching, no duplicate content)
  *   content-signal     5  A Content-Signal (contentsignals.org) in robots.txt or a response header states AI usage terms
- *   sitemap            5  /sitemap.xml or /sitemap.md lists the pages
- *   not-found          5  Unknown URLs return a real 404 (soft 404s feed agents junk pages)
- *   agent-skills       5  Agent Skills discovery index at /.well-known/agent-skills/index.json
+ *   not-found          4  Unknown URLs return a real 404 (soft 404s feed agents junk pages)
+ *   agent-skills       4  Agent Skills discovery index at /.well-known/agent-skills/index.json
  *   markdown-link      4  Markdown version is discoverable (Link header or <link rel=alternate type=text/markdown>)
  */
 export type CheckId =
@@ -31,20 +32,22 @@ export type CheckId =
   | "content-signal"
   | "sitemap"
   | "not-found"
-  | "agent-skills";
+  | "agent-skills"
+  | "mcp";
 
 export const WEIGHTS: Record<CheckId, number> = {
-  "markdown-accept": 20,
-  "llms-txt": 15,
-  "markdown-suffix": 10,
-  robots: 10,
-  "json-ld": 8,
-  "ssr-ratio": 8,
+  "markdown-accept": 18,
+  "llms-txt": 14,
+  "markdown-suffix": 9,
+  robots: 9,
+  sitemap: 8,
+  "json-ld": 7,
+  "ssr-ratio": 7,
+  mcp: 6,
   "markdown-headers": 5,
   "content-signal": 5,
-  sitemap: 5,
-  "not-found": 5,
-  "agent-skills": 5,
+  "not-found": 4,
+  "agent-skills": 4,
   "markdown-link": 4,
 };
 
@@ -61,6 +64,7 @@ export const LABELS: Record<CheckId, string> = {
   sitemap: "Sitemap",
   "not-found": "Real 404 for unknown URLs",
   "agent-skills": "Agent Skills discovery",
+  mcp: "MCP server",
 };
 
 /** Check order in reports. */
@@ -77,6 +81,7 @@ export const CHECK_ORDER: CheckId[] = [
   "sitemap",
   "not-found",
   "agent-skills",
+  "mcp",
 ];
 
 /** pass: full points. warn: partial points. fail: zero points. skip: not scored. */
@@ -93,6 +98,16 @@ export interface CheckResult {
   detail: string;
   /** One-line hint on how to earn the lost points. */
   fix?: string;
+  /** Set on checks that lost points: why it matters to agents. */
+  why?: string;
+  /** Files (in the checked project, when --cwd is one) where the fix goes. */
+  where?: string[];
+  /** How to fix it, often with a snippet. */
+  how?: string;
+  /** Rough time to fix by hand. */
+  effort?: string;
+  /** `npx agent-ready init` fixes it. */
+  autoFix?: boolean;
   data?: Record<string, unknown>;
 }
 

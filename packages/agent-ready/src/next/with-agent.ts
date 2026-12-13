@@ -33,6 +33,13 @@ export function detectProjectFiles(cwd = process.cwd()): ProjectFiles {
   return {
     robots: has("public/robots.txt", ...appDirs.flatMap((a) => [...EXT, "txt"].map((e) => `${a}/robots.${e}`)), ...route("robots.txt")),
     llmsTxt: has("public/llms.txt", ...route("llms.txt")),
+    sitemap: has(
+      "public/sitemap.xml",
+      "public/sitemap-index.xml",
+      "public/sitemap_index.xml",
+      ...appDirs.flatMap((a) => [...EXT, "xml"].map((e) => `${a}/sitemap.${e}`)),
+      ...route("sitemap.xml"),
+    ),
     mcp: has(...roots.map((a) => `${a}/mcp`), "pages/mcp.ts", "pages/mcp.js", "pages/mcp", "public/mcp"),
     publicMarkdown: publicMarkdownPaths(`${cwd}/public`, readdirSync),
   };
@@ -198,6 +205,7 @@ export function buildRewrites(resolved: ResolvedAgentReadyOptions, basePath = ""
 
   // Generated resources first, so e.g. /sitemap.md is not taken by the .md suffix rule.
   resource("/sitemap.md", "sitemap-md");
+  if (resolved.sitemap === "generate") rootResource("/sitemap.xml", "sitemap-xml");
   if (resolved.robots) rootResource("/robots.txt", "robots");
   if (resolved.llms) {
     rootResource("/llms.txt", "llms");

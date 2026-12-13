@@ -30,7 +30,7 @@ beforeAll(async () => {
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  process.env[CONFIG_ENV] = JSON.stringify(resolveOptions({ siteUrl: origin, siteName: "Acme", exclude: ["/dashboard/**"], cacheTtl: 0 }));
+  process.env[CONFIG_ENV] = JSON.stringify(resolveOptions({ siteUrl: origin, siteName: "Acme", exclude: ["/dashboard/**"], cacheTtl: 0 }, { sitemap: true }));
 });
 
 afterAll(async () => {

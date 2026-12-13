@@ -160,7 +160,8 @@ describe("rewrites as evaluated by Next's own router", () => {
     );
     expect(applyBeforeFiles(routes, "/blog/hello", { accept: "text/html,*/*" }).rewritten).toBe(false);
     expect(applyBeforeFiles(routes, "/blog/hello").rewritten).toBe(false);
-    for (const file of ["/sitemap.xml", "/favicon.ico", "/img/logo.png"]) {
+    expect(applyBeforeFiles(routes, "/sitemap.xml").pathname).toBe("/agent-ready/.resource/sitemap-xml");
+    for (const file of ["/favicon.ico", "/img/logo.png"]) {
       expect(applyBeforeFiles(routes, file, MD).rewritten).toBe(false);
     }
     // Generated files go to their resource, never to page conversion.

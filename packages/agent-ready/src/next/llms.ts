@@ -178,8 +178,10 @@ function toSitePath(ctx: Ctx, entry: string): string | null {
 }
 
 async function sitemapPaths(ctx: Ctx): Promise<string[]> {
+  // Internal fetches skip our rewrites, so this reads the app's own sitemap.xml (if it has one)
+  // even when agent-ready also serves a generated one; without it, the crawl is the sitemap.
   const urls = await fetchSitemap(ctx, `${ctx.basePath}/sitemap.xml`);
-  if (urls === null) return ["/"];
+  if (urls === null) return crawlPaths(ctx);
   const pages: string[] = [];
   let children = 0;
   for (const u of urls) {
@@ -193,7 +195,61 @@ async function sitemapPaths(ctx: Ctx): Promise<string[]> {
       pages.push(u);
     }
   }
-  return pages.length > 0 ? pages : ["/"];
+  return pages.length > 0 ? pages : crawlPaths(ctx);
+}
+
+const MAX_CRAWL = 200;
+const crawls = new Map<string, { at: number; paths: Promise<string[]> }>();
+
+/**
+ * Pages found by following links from the home page (same site, not excluded, no file extensions),
+ * breadth first, up to 200 pages. Cached per origin for cacheTtl (at least 5 minutes): it is the most
+ * expensive thing agent-ready does. Concurrent callers share one crawl.
+ */
+export function crawlPaths(ctx: Ctx): Promise<string[]> {
+  const key = `${ctx.origin}${ctx.basePath}`;
+  const ttl = Math.max(300, ctx.config.cacheTtl) * 1000;
+  const hit = crawls.get(key);
+  if (hit && Date.now() - hit.at < ttl) return hit.paths;
+  const paths = crawl(ctx).catch(() => ["/"]);
+  crawls.set(key, { at: Date.now(), paths });
+  return paths;
+}
+
+async function crawl(ctx: Ctx): Promise<string[]> {
+  const seen = new Set<string>(["/"]);
+  const queue = ["/"];
+  const found: string[] = [];
+  while (queue.length > 0 && found.length < MAX_CRAWL) {
+    const batch = queue.splice(0, CONCURRENCY);
+    const pages = await Promise.all(batch.map(async (path) => ({ path, html: await fetchHtml(ctx, path) })));
+    for (const { path, html } of pages) {
+      if (html === null) continue;
+      found.push(path);
+      for (const href of linksIn(html)) {
+        let abs: string;
+        try {
+          abs = new URL(href, `${ctx.origin}${ctx.basePath}${path}`).toString();
+        } catch {
+          continue;
+        }
+        const next = toSitePath(ctx, abs.split("#")[0]!.split("?")[0]!);
+        if (next === null || seen.has(next) || /\.[a-z0-9]{1,5}$/i.test(next) || isExcluded(next, ctx.config.exclude)) continue;
+        seen.add(next);
+        queue.push(next);
+      }
+    }
+  }
+  return found.length ? found : ["/"];
+}
+
+function linksIn(html: string): string[] {
+  const out: string[] = [];
+  for (const m of html.matchAll(/<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) {
+    const href = (m[1] ?? m[2] ?? "").replace(/&amp;/g, "&").trim();
+    if (href && !/^(?:mailto|tel|javascript|data):/i.test(href) && !href.startsWith("#")) out.push(href);
+  }
+  return out;
 }
 
 function sameOriginUrl(ctx: Ctx, entry: string): string | null {

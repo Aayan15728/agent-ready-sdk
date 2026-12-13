@@ -12,7 +12,7 @@ export const HELP = `agent-ready: make your site readable by AI agents
 
 Usage:
   agent-ready init [--yes] [--site-url <url>] [--cwd <dir>] [--no-install] [--skill]
-  agent-ready check <url> [--json] [--min <score>] [--timeout <ms>]
+  agent-ready check <url> [--json] [--min <score>] [--report] [--cwd <dir>]
   agent-ready pages <url> [--dir agent] [--only /a,/b] [--force] [--check]
   agent-ready skill [--dir <dir>] [--print]
   agent-ready --help | --version
@@ -22,9 +22,11 @@ Commands:
            package, wraps next.config with withAgent() and adds one route file.
            Shows a diff and asks first (--yes skips the question, for scripts and
            coding agents). Safe to re-run.
-  check    Score how readable a URL is for AI agents (0-100), with a fix for
-           every lost point: markdown, llms.txt, robots.txt, Content-Signal,
-           sitemap, 404s, Agent Skills, JSON-LD, server-rendered text.
+  check    Audit how readable a URL is for AI agents (0-100). Every lost point
+           comes with what failed, why it matters, where the fix goes in your
+           project (run it from the project folder) and how, biggest gain first.
+           Checks markdown, llms.txt, robots.txt, sitemap, Content-Signal, MCP,
+           Agent Skills, 404s, JSON-LD and server-rendered text.
   pages    Make the hand-written half of your dual pages: exports each page's
            markdown from a running site into agent/<path>.md for you to edit.
            --check reports hand-written pages whose HTML page changed since.
@@ -33,13 +35,16 @@ Commands:
 
 Options:
   --yes, -y          init: apply without asking
-  --cwd <dir>        init: project directory (default: current directory)
+  --cwd <dir>        init, check: project directory (default: current directory)
   --site-url <url>   init: public site URL (default: package.json homepage, else
                      the NEXT_PUBLIC_SITE_URL env var at build time)
   --no-install       init: don't install the package
   --skill            init: also write the coding-agent skill
   --json             check: print machine-readable JSON
   --min <score>      check: exit with code 1 if the score is below <score>
+  --report           check: write report.md, scores.json and badge.svg to
+                     .agent-ready/ and compare with the previous run
+  --out <dir>        check: folder for --report (default: .agent-ready)
   --timeout <ms>     check, pages: per-request timeout (default 10000)
   --dir <dir>        pages: folder for hand-written markdown (default: agent)
   --only <paths>     pages: comma-separated page paths (default: every page in sitemap.xml)
@@ -146,6 +151,9 @@ export async function main(argv: string[], deps: MainDeps = {}): Promise<number>
           json: { type: "boolean" },
           min: { type: "string" },
           timeout: { type: "string" },
+          cwd: { type: "string" },
+          report: { type: "boolean" },
+          out: { type: "string" },
           help: { type: "boolean", short: "h" },
         },
       }));
@@ -173,7 +181,9 @@ export async function main(argv: string[], deps: MainDeps = {}): Promise<number>
       timeout = Number(values.timeout);
       if (!Number.isInteger(timeout) || timeout <= 0) return usageError(io, "--timeout must be a positive integer (ms)");
     }
-    return runCheckCommand({ url, json: values.json, min, timeout, loadPlaywright: deps.loadPlaywright }, io);
+    const cwd = resolve(io.cwd, values.cwd ?? ".");
+    const reportDir = values.report || values.out ? resolve(cwd, values.out ?? ".agent-ready") : undefined;
+    return runCheckCommand({ url, json: values.json, min, timeout, loadPlaywright: deps.loadPlaywright, cwd, reportDir }, io);
   }
 
   if (command === "pages") {

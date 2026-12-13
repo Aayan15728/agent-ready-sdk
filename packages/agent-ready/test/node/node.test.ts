@@ -9,6 +9,7 @@ const HTML = (title: string, text: string) =>
   `<!doctype html><html><head><title>${title}</title><meta name="description" content="${title} page"></head><body><nav>menu</nav><main><h1>${title}</h1><p>${text.repeat(15)}</p></main></body></html>`;
 
 let server: Server;
+let ownSitemap = true;
 let base: string;
 const prev = process.env[CONFIG_ENV];
 
@@ -17,7 +18,7 @@ beforeAll(async () => {
   server = createServer((req, res) => {
     void mw(req, res, () => {
       const path = new URL(req.url ?? "/", "http://x").pathname;
-      if (path === "/sitemap.xml") {
+      if (path === "/sitemap.xml" && ownSitemap) {
         res.setHeader("content-type", "application/xml");
         return res.end(`<urlset><url><loc>${base}/</loc></url><url><loc>${base}/pricing</loc></url></urlset>`);
       }
@@ -84,6 +85,53 @@ describe("agent-ready/node", () => {
     expect(head.status).toBe(200);
     expect(await head.text()).toBe("");
     expect((await fetch(`${base}/nope.txt`)).status).toBe(404);
+  });
+});
+
+describe("agent-ready/node without a sitemap", () => {
+  it("finds pages by crawling links and serves a generated sitemap.xml", async () => {
+    // Pages link to each other; the app has no sitemap.xml of its own.
+    ownSitemap = false;
+    const { agentReady: make } = await import("../../src/node/index.js");
+    const pages: Record<string, string> = {
+      "/": `<html><head><title>Home</title></head><body><main><h1>Home</h1><p>${"Hi. ".repeat(40)}</p><a href="/docs/start">Docs</a> <a href="pricing">Pricing</a> <a href="/logo.png">x</a> <a href="https://elsewhere.example/">out</a></main></body></html>`,
+      "/docs/start": `<html><head><title>Start</title><meta name="description" content="How to start"></head><body><main><h1>Start</h1><p>${"Begin. ".repeat(40)}</p><a href="/docs/next">Next</a></main></body></html>`,
+      "/docs/next": `<html><head><title>Next</title></head><body><main><h1>Next</h1><p>${"More. ".repeat(40)}</p></main></body></html>`,
+      "/pricing": `<html><head><title>Pricing</title></head><body><main><h1>Pricing</h1><p>${"Cheap. ".repeat(40)}</p></main></body></html>`,
+    };
+    let mw2: ReturnType<typeof make>;
+    const srv = createServer((req, res) => {
+      void mw2(req, res, () => {
+        const path = new URL(req.url ?? "/", "http://x").pathname;
+        if (!pages[path]) return res.writeHead(404).end();
+        res.setHeader("content-type", "text/html");
+        res.end(pages[path]);
+      });
+    });
+    await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
+    const b = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+    mw2 = make({ siteUrl: b, siteName: "Docs site", cacheTtl: 0 });
+    try {
+      const xml = await (await fetch(`${b}/sitemap.xml`)).text();
+      for (const p of ["/", "/docs/start", "/docs/next", "/pricing"]) expect(xml).toContain(`<loc>${b}${p === "/" ? "/" : p}</loc>`);
+      expect(xml).not.toContain("logo.png");
+      expect(xml).not.toContain("elsewhere");
+      const md = await (await fetch(`${b}/sitemap.md`)).text();
+      expect(md).toContain("## Docs");
+      expect(md).toContain(`- [Start](${b}/docs/start.md): How to start`);
+      const robots = await (await fetch(`${b}/robots.txt`)).text();
+      expect(robots).toContain(`Sitemap: ${b}/sitemap.xml`);
+      expect(robots).toContain(`${b}/sitemap.md`);
+      expect(await (await fetch(`${b}/llms.txt`)).text()).toContain(`${b}/docs/next.md`);
+    } finally {
+      await new Promise((r) => srv.close(r));
+      ownSitemap = true;
+    }
+  });
+
+  it("steps aside when the app serves its own sitemap.xml", async () => {
+    const res = await fetch(`${base}/sitemap.xml`);
+    expect(await res.text()).toContain("<urlset><url>");
   });
 });
 

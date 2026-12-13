@@ -31,6 +31,8 @@ import {
 
 export type { AgentReadyOptions, ProjectFiles } from "../next/types.js";
 
+const PROBED: Record<string, boolean> = { robots: true, llms: true, "llms-full": true, "sitemap-xml": true };
+
 export interface NodeAgentReadyOptions extends AgentReadyOptions {
   /**
    * Where the middleware fetches your HTML pages from. Default: http://127.0.0.1:<the port the request
@@ -60,6 +62,7 @@ export function routeRequest(
     "/robots.txt": config.robots ? "robots" : false,
     "/llms.txt": config.llms ? "llms" : false,
     "/llms-full.txt": config.llms ? "llms-full" : false,
+    "/sitemap.xml": config.sitemap === "generate" ? "sitemap-xml" : false,
     [MCP_CARD_PATH]: config.mcp ? "mcp-card" : false,
     [SKILLS_INDEX_PATH]: config.discovery ? "skills" : false,
     [skillMdPath(config)]: config.discovery ? "skill-md" : false,
@@ -124,6 +127,26 @@ export function agentReady(options: NodeAgentReadyOptions): AgentReadyMiddleware
   process.env[CONFIG_ENV] = JSON.stringify(config);
   process.env[BASE_PATH_ENV] = "";
 
+  const explicit = new Set<string>();
+  if (rest.robots !== undefined) explicit.add("robots");
+  if (rest.llmsTxt !== undefined) explicit.add("llms").add("llms-full");
+  if (rest.sitemap !== undefined) explicit.add("sitemap-xml");
+  const probes = new Map<string, Promise<boolean>>();
+  const appServes = (origin: string, path: string): Promise<boolean> => {
+    let p = probes.get(path);
+    if (!p) {
+      p = fetch(`${origin}${path}`, { headers: { [INTERNAL_HEADER]: "1", accept: "*/*" }, redirect: "manual" })
+        .then(async (r) => {
+          await r.body?.cancel().catch(() => undefined);
+          // An SPA catch-all answers every path with its HTML shell: that is not a robots.txt or sitemap.
+          return r.status === 200 && !/text\/html/i.test(r.headers.get("content-type") ?? "");
+        })
+        .catch(() => false);
+      probes.set(path, p);
+    }
+    return p;
+  };
+
   return async function agentReadyMiddleware(req, res, next) {
     const pass = () => (next ? next() : notHandled(res));
     try {
@@ -143,6 +166,11 @@ export function agentReady(options: NodeAgentReadyOptions): AgentReadyMiddleware
       }
 
       const origin = internalOrigin?.replace(/\/+$/, "") ?? `http://127.0.0.1:${req.socket.localPort}`;
+      // Root files the app may already serve itself (a static robots.txt, its own sitemap route):
+      // unless the options name them explicitly, ask the app once and step aside if it has one.
+      if (segments[0] === RESOURCE_SEGMENT && PROBED[segments[1]!] && !explicit.has(segments[1]!)) {
+        if (await appServes(origin, url.pathname)) return pass();
+      }
       const request = await toRequest(req, `${origin}${url.pathname}${url.search}`);
       const response = await dispatch(request, segments);
       await send(res, response, method === "HEAD");

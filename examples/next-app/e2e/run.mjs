@@ -568,6 +568,20 @@ async function runAssertions() {
     for (const bot of ["GPTBot", "ClaudeBot", "PerplexityBot", "Google-Extended"]) assert(res.body.includes(`User-agent: ${bot}`), `missing ${bot}`);
     assert(/Content-Signal: search=yes, ai-input=yes, ai-train=no/.test(res.body), "missing Content-Signal", snippet(res.body));
     assert(/Disallow: \/dashboard/.test(res.body), "missing Disallow: /dashboard");
+    // Points agents (and crawlers) at the agent-friendly entry points and the sitemap.
+    assert(res.body.includes(`${SITE_URL}/sitemap.md`) && res.body.includes(`${SITE_URL}/llms.txt`), "missing agent hints", snippet(res.body));
+    assert(res.body.includes(`Sitemap: ${SITE_URL}/sitemap.xml`), "missing Sitemap line");
+  });
+
+  await test("The app's own sitemap.xml is kept; sitemap.md groups pages with descriptions", async () => {
+    const xml = await get("/sitemap.xml");
+    assert(xml.status === 200 && /<urlset/.test(xml.body), `sitemap.xml status ${xml.status}`);
+    assert(xml.body.includes("<priority>"), "sitemap.xml is not the app's own (app/sitemap.ts sets priority)");
+    const md = await get("/sitemap.md");
+    assert(md.status === 200 && contentType(md).startsWith("text/markdown"), `status ${md.status} ${contentType(md)}`);
+    assert(/^## Blog$/m.test(md.body), "no Blog section", snippet(md.body));
+    assert(md.body.includes(`(${SITE_URL}/blog/hello-world.md): Our notes were spread`), "post link without description", snippet(md.body));
+    assert(!md.body.includes("/dashboard"), "excluded page listed");
   });
 
   await test("Agent Skills index is valid v0.2 and its digest matches the served SKILL.md", async () => {

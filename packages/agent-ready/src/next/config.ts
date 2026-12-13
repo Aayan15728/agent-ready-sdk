@@ -92,6 +92,7 @@ function normalizeResolved(o: AgentReadyOptions & { siteUrl: string; exclude: st
     llmsTxt: llmsOn,
     llms,
     mcp: mcpPath,
+    sitemap: project.sitemap ? "own" : o.sitemap === false ? "off" : "generate",
     siteName,
     cacheTtl: typeof o.cacheTtl === "number" && Number.isFinite(o.cacheTtl) && o.cacheTtl >= 0 ? Math.floor(o.cacheTtl) : 60,
     preview: typeof o.preview === "boolean" ? o.preview : null,

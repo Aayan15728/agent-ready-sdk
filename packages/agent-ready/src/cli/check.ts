@@ -11,6 +11,9 @@ import {
 import { createColors, stripAnsi, type CliIo, type Colors } from "./io.js";
 import { loadPlaywright as defaultLoader, renderedText, type PlaywrightLoader } from "./playwright.js";
 import { AI_BOTS, checkAiBots, parseRobotsTxt } from "./robots.js";
+import { relative } from "node:path";
+import { detectProject, displayPath, remedyFor, SDK_CHECKS, type Project } from "./remediation.js";
+import { writeReport } from "./report.js";
 import { CHECK_ORDER, computeScore, result, type CheckResult } from "./score.js";
 import { readVersion, userAgent as defaultUserAgent } from "./version.js";
 
@@ -19,10 +22,14 @@ export interface CheckOptions {
   timeout?: number;
   loadPlaywright?: PlaywrightLoader;
   userAgent?: string;
+  /** The project the site is built from, so fixes can name its files (see detectProject). */
+  project?: Project;
 }
 
 export interface CheckReport {
   version: string;
+  /** Stack of the project in --cwd the fixes were written for ("other" when none was found). */
+  stack?: string;
   url: string;
   finalUrl: string;
   score: number;
@@ -63,7 +70,7 @@ async function readCapped(res: Response): Promise<string> {
   return new TextDecoder().decode(Buffer.concat(chunks));
 }
 
-async function get(url: string, accept: string, opts: Required<Omit<CheckOptions, "loadPlaywright">>): Promise<Fetched> {
+async function get(url: string, accept: string, opts: Opts): Promise<Fetched> {
   const res = await fetch(url, {
     headers: { accept, "user-agent": opts.userAgent },
     redirect: "follow",
@@ -116,7 +123,7 @@ function describeType(ct: string | null): string {
   return (ct ?? "no content-type").split(";")[0]!.trim();
 }
 
-async function checkMarkdownAccept(url: string, o: Required<Omit<CheckOptions, "loadPlaywright">>): Promise<CheckResult> {
+async function checkMarkdownAccept(url: string, o: Opts): Promise<CheckResult> {
   const fix = "Serve text/markdown when the Accept header asks for it (agent-ready: withAgent in next.config).";
   try {
     const r = await get(url, "text/markdown", o);
@@ -133,7 +140,7 @@ async function checkMarkdownAccept(url: string, o: Required<Omit<CheckOptions, "
   }
 }
 
-async function checkMarkdownSuffix(url: string, o: Required<Omit<CheckOptions, "loadPlaywright">>): Promise<CheckResult> {
+async function checkMarkdownSuffix(url: string, o: Opts): Promise<CheckResult> {
   const mdUrl = markdownSuffixUrl(url);
   const path = new URL(mdUrl).pathname;
   const fix = `Serve a markdown version at ${path} (agent-ready: withAgent rewrites *.md).`;
@@ -152,7 +159,7 @@ async function checkMarkdownSuffix(url: string, o: Required<Omit<CheckOptions, "
   }
 }
 
-async function checkLlmsTxt(origin: string, o: Required<Omit<CheckOptions, "loadPlaywright">>): Promise<CheckResult> {
+async function checkLlmsTxt(origin: string, o: Opts): Promise<CheckResult> {
   const fix = "Publish /llms.txt: an H1 title plus links to your key pages (agent-ready: llmsTxt route).";
   const url = `${origin}/llms.txt`;
   try {
@@ -219,7 +226,7 @@ function checkMarkdownLink(html: string, headers: Headers): CheckResult {
 async function checkSsrRatio(
   url: string,
   html: string,
-  o: Required<Omit<CheckOptions, "loadPlaywright">>,
+  o: Opts,
   loader: PlaywrightLoader,
 ): Promise<CheckResult> {
   let pw;
@@ -247,7 +254,7 @@ async function checkSsrRatio(
   });
 }
 
-type Opts = Required<Omit<CheckOptions, "loadPlaywright">>;
+type Opts = { timeout: number; userAgent: string };
 
 /** Run a fetch, turning network errors into `null` so one flaky URL never aborts the whole report. */
 async function tryGet(url: string, accept: string, o: Opts): Promise<Fetched | null> {
@@ -302,22 +309,118 @@ async function checkContentSignal(main: Fetched, robots: Promise<Fetched>): Prom
   return result("content-signal", 1, `${where}: ${value}`, { data: { value, where } });
 }
 
-async function checkSitemap(origin: string, o: Opts): Promise<CheckResult> {
-  const fix = "Publish /sitemap.xml (Next.js: app/sitemap.ts); agent-ready also serves /sitemap.md for agents.";
+const SITEMAP_LINE_RE = /^\s*sitemap\s*:\s*(\S+)/gim;
+
+/** Paths of a site's URLs, mapped onto `origin` (sitemaps often carry the production host). */
+function onOrigin(loc: string, origin: string): string | null {
+  try {
+    const u = new URL(loc.trim());
+    return `${origin}${u.pathname}${u.search}`;
+  } catch {
+    return null;
+  }
+}
+
+async function checkSitemap(origin: string, robots: Promise<Fetched>, o: Opts): Promise<CheckResult> {
+  const fix = "Publish a valid /sitemap.xml, reference it with a `Sitemap:` line in robots.txt, and keep every URL in it loading.";
+  let robotsBody = "";
+  try {
+    const r = await robots;
+    if (r.ok && !looksLikeHtml(r.body)) robotsBody = r.body;
+  } catch {
+    /* unreachable robots.txt: no Sitemap line */
+  }
+  const declared = [...robotsBody.matchAll(SITEMAP_LINE_RE)].map((m) => m[1]!);
+  const xmlUrl = declared.find((d) => /\.xml(?:$|\?)/i.test(d)) ? onOrigin(declared.find((d) => /\.xml(?:$|\?)/i.test(d))!, origin) : null;
   const [xml, md] = await Promise.all([
-    tryGet(`${origin}/sitemap.xml`, "application/xml, text/xml;q=0.9, */*;q=0.5", o),
+    tryGet(xmlUrl ?? `${origin}/sitemap.xml`, "application/xml, text/xml;q=0.9, */*;q=0.5", o),
     tryGet(`${origin}/sitemap.md`, "text/markdown, text/plain;q=0.9", o),
   ]);
   const found: string[] = [];
-  let urls = 0;
-  if (xml?.ok && /<(urlset|sitemapindex)\b/i.test(xml.body)) {
+  const issues: string[] = [];
+  let locs: string[] = [];
+  const xmlValid = !!xml?.ok && /<(urlset|sitemapindex)\b/i.test(xml.body);
+  if (xmlValid) {
     found.push("sitemap.xml");
-    urls = (xml.body.match(/<loc>/gi) ?? []).length;
+    locs = [...xml!.body.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/gi)].map((m) => m[1]!.replace(/&amp;/g, "&"));
+    if (locs.length === 0) issues.push("sitemap.xml lists no URLs");
+  } else if (xml?.ok) {
+    issues.push(looksLikeHtml(xml.body) ? "/sitemap.xml returns an HTML page" : "/sitemap.xml is not a <urlset> or <sitemapindex>");
+  } else {
+    issues.push(`/sitemap.xml returned ${xml ? `HTTP ${xml.status}` : "no response"}`);
   }
   if (md?.ok && !looksLikeHtml(md.body) && /\]\(/.test(md.body)) found.push("sitemap.md");
-  if (found.length === 0) return result("sitemap", 0, "no /sitemap.xml or /sitemap.md", { fix });
-  const count = urls ? ` (${urls} URL${urls === 1 ? "" : "s"})` : "";
-  return result("sitemap", 1, `${found.join(" + ")}${count}`, { data: { found, urls } });
+  if (found.length === 0) return result("sitemap", 0, "no /sitemap.xml or /sitemap.md", { fix, data: { found, issues } });
+
+  if (declared.length === 0) issues.push("robots.txt has no `Sitemap:` line");
+
+  // Sample a few URLs: a sitemap full of 404s or redirects sends agents in circles.
+  const pages = locs.filter((l) => !/\.xml(?:$|\?)/i.test(l));
+  const sample = pages.length <= 3 ? pages : [pages[0]!, pages[Math.floor(pages.length / 2)]!, pages[pages.length - 1]!];
+  const broken: string[] = [];
+  await Promise.all(
+    sample.map(async (loc) => {
+      const url = onOrigin(loc, origin);
+      if (!url) return void broken.push(loc);
+      const r = await tryGet(url, "text/html,*/*;q=0.8", o);
+      if (!r || !r.ok) broken.push(`${new URL(url).pathname} (${r ? `HTTP ${r.status}` : "no response"})`);
+    }),
+  );
+  if (broken.length) issues.push(`${broken.length} of ${sample.length} sampled URLs fail: ${broken.join(", ")}`);
+
+  let fraction = xmlValid ? 0.6 : 0.4;
+  if (declared.length > 0) fraction += 0.2;
+  if (sample.length > 0) fraction += 0.2 * ((sample.length - broken.length) / sample.length);
+  else if (!xmlValid) fraction += 0.1;
+  const count = locs.length ? ` (${locs.length} URL${locs.length === 1 ? "" : "s"})` : "";
+  const ok = sample.length ? `, ${sample.length - broken.length}/${sample.length} sampled URLs load` : "";
+  const lines = declared.length ? ", in robots.txt" : "";
+  const detail = issues.length && fraction < 1 ? `${found.join(" + ")}${count}${lines}${ok}; ${issues.join("; ")}` : `${found.join(" + ")}${count}${lines}${ok}`;
+  return result("sitemap", fraction, detail, { fix, data: { found, urls: locs.length, declared, sampled: sample.length, broken, issues } });
+}
+
+async function checkMcp(origin: string, o: Opts): Promise<CheckResult> {
+  const fix = "Serve an MCP server and describe it at /.well-known/mcp/server-card.json (agent-ready: mcp, on by default).";
+  const card = await tryGet(`${origin}/.well-known/mcp/server-card.json`, "application/json", o);
+  let endpoint: string | null = null;
+  let cardOk = false;
+  let name: string | undefined;
+  if (card?.ok) {
+    try {
+      const json = JSON.parse(card.body) as { transport?: { url?: string }; serverInfo?: { name?: string }; endpoints?: { url?: string }[] };
+      name = json.serverInfo?.name;
+      const raw = json.transport?.url ?? json.endpoints?.[0]?.url;
+      if (raw) endpoint = new URL(raw, `${origin}/`).toString();
+      cardOk = !!endpoint && !!name;
+    } catch {
+      /* not JSON */
+    }
+  }
+  const target = endpoint ? onOrigin(endpoint, origin) ?? endpoint : `${origin}/mcp`;
+  let initOk = false;
+  try {
+    const res = await fetch(target, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "user-agent": o.userAgent },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "agent-ready-check", version: readVersion() } },
+      }),
+      signal: AbortSignal.timeout(o.timeout),
+    });
+    const body = await readCapped(res);
+    initOk = res.ok && /"serverInfo"\s*:/.test(body) && /"protocolVersion"\s*:/.test(body);
+  } catch {
+    initOk = false;
+  }
+  const path = new URL(target).pathname;
+  const data = { card: cardOk, endpoint: target, initialize: initOk, name };
+  if (cardOk && initOk) return result("mcp", 1, `${name} at ${path} answers initialize`, { data });
+  if (initOk) return result("mcp", 0.6, `${path} answers initialize, but there is no valid server card`, { fix, data });
+  if (cardOk) return result("mcp", 0.4, `server card found, but ${path} does not answer initialize`, { fix, data });
+  return result("mcp", 0, "no MCP server card or endpoint", { fix, data });
 }
 
 async function checkNotFound(origin: string, o: Opts): Promise<CheckResult> {
@@ -387,13 +490,20 @@ export async function runChecks(input: string, opts: CheckOptions = {}): Promise
     checkSsrRatio(finalUrl, html, o, opts.loadPlaywright ?? defaultLoader),
     checkMarkdownHeaders(finalUrl, o),
     checkContentSignal(main, robots),
-    checkSitemap(final.origin, o),
+    checkSitemap(final.origin, robots, o),
     checkNotFound(final.origin, o),
     checkAgentSkills(final.origin, o),
+    checkMcp(final.origin, o),
   ]);
   checks.sort((a, b) => CHECK_ORDER.indexOf(a.id) - CHECK_ORDER.indexOf(b.id));
+  if (opts.project) {
+    for (const ch of checks) {
+      if (ch.status === "skip" || ch.points >= ch.weight) continue;
+      Object.assign(ch, remedyFor(ch.id, opts.project, ch.data));
+    }
+  }
   const score = computeScore(checks);
-  return { version: readVersion(), url: target.toString(), finalUrl, ...score, checks };
+  return { version: readVersion(), ...(opts.project ? { stack: opts.project.stack } : {}), url: target.toString(), finalUrl, ...score, checks };
 }
 
 function pad(s: string, width: number): string {
@@ -401,7 +511,10 @@ function pad(s: string, width: number): string {
 }
 
 /** Human-readable report table. */
-export function renderReport(report: CheckReport, opts: { colors?: Colors; min?: number } = {}): string {
+export function renderReport(
+  report: CheckReport,
+  opts: { colors?: Colors; min?: number; project?: Project; shellCwd?: string } = {},
+): string {
   const c = opts.colors ?? createColors(false);
   const lines: string[] = [];
   lines.push(`${c.bold("agent-ready check")} ${report.finalUrl}`);
@@ -422,16 +535,70 @@ export function renderReport(report: CheckReport, opts: { colors?: Colors; min?:
   if (opts.min !== undefined && opts.min > 0) {
     lines.push(report.score >= opts.min ? c.green(`  ≥ --min ${opts.min}`) : c.red(`  below --min ${opts.min}`));
   }
-  const lost = report.checks.filter((ch) => ch.status !== "skip" && ch.points < ch.weight);
-  if (lost.length > 0) {
-    lines.push("");
-    lines.push(c.bold("  Lost points:"));
-    for (const ch of lost) {
-      const minus = `-${ch.weight - ch.points}`.padStart(3);
-      lines.push(`  ${c.red(minus)}  ${ch.label}: ${ch.fix ?? ch.detail}`);
-    }
-  }
+  lines.push(...renderFixes(report, c, opts.project, opts.shellCwd));
   return lines.join("\n") + "\n";
+}
+
+/** Checks that lost points, biggest gain first. */
+export function lostChecks(report: CheckReport): CheckResult[] {
+  return report.checks
+    .filter((ch) => ch.status !== "skip" && ch.points < ch.weight)
+    .sort((a, b) => b.weight - b.points - (a.weight - a.points) || CHECK_ORDER.indexOf(a.id) - CHECK_ORDER.indexOf(b.id));
+}
+
+function wrap(text: string, width: number): string[] {
+  const out: string[] = [];
+  let line = "";
+  for (const word of text.split(/\s+/)) {
+    if (line && line.length + 1 + word.length > width) {
+      out.push(line);
+      line = word;
+    } else line = line ? `${line} ${word}` : word;
+  }
+  if (line) out.push(line);
+  return out;
+}
+
+function indent(text: string, prefix: string): string {
+  return text
+    .split("\n")
+    .map((l, i) => (i === 0 ? l : prefix + l))
+    .join("\n");
+}
+
+/** The "Fix first" list: what failed, why it matters, where the fix goes, how. */
+function renderFixes(report: CheckReport, c: Colors, project?: Project, shellCwd?: string): string[] {
+  const lost = lostChecks(report);
+  if (lost.length === 0) return [];
+  const out = ["", c.bold("  Fix first (biggest gains first):")];
+  const auto = lost.filter((ch) => ch.autoFix);
+  if (auto.length > 1) {
+    const pts = auto.reduce((n, ch) => n + ch.weight - ch.points, 0);
+    out.push(`  ${c.green("→")} ${c.bold("npx agent-ready init")} fixes ${auto.length} of these (up to +${pts} points) in one step.`);
+  }
+  const undeployed = project?.wired ? lost.filter((ch) => SDK_CHECKS.includes(ch.id)) : [];
+  if (undeployed.length > 1) {
+    const file = project!.nextConfig ?? project!.server ?? "this project";
+    out.push(
+      `  ${c.yellow("!")} agent-ready is set up in ${file}, yet ${undeployed.length} checks it handles fail on this URL:\n` +
+        `    the site is probably not running this code yet. Deploy it, or check the URL is this project's.`,
+    );
+  }
+  const pad8 = "             ";
+  lost.forEach((ch, i) => {
+    const gain = `+${ch.weight - ch.points}`;
+    const meta = [ch.effort ? `~${ch.effort}` : "", ch.autoFix ? "auto-fix: npx agent-ready init" : ""].filter(Boolean).join(" · ");
+    out.push("");
+    out.push(`  ${String(i + 1).padStart(2)}. ${c.green(gain.padStart(3))}  ${c.bold(ch.label)}${meta ? c.dim(`  ${meta}`) : ""}`);
+    out.push(`       ${c.dim("What ")}  ${ch.detail}`);
+    if (ch.why) out.push(`       ${c.dim("Why  ")}  ${wrap(ch.why, 84).join(`\n${pad8}`)}`);
+    if (ch.where?.length) {
+      const files = project && shellCwd ? ch.where.map((w) => displayPath(project, w, shellCwd)) : ch.where;
+      out.push(`       ${c.dim("Where")}  ${files.join(", ")}`);
+    }
+    out.push(`       ${c.dim("How  ")}  ${indent(ch.how ?? ch.fix ?? "", pad8)}`);
+  });
+  return out;
 }
 
 export interface CheckCommandOptions {
@@ -440,15 +607,20 @@ export interface CheckCommandOptions {
   min?: number;
   timeout?: number;
   loadPlaywright?: PlaywrightLoader;
+  /** Project directory whose files the fixes should name (default: the shell's cwd). */
+  cwd?: string;
+  /** Write report.md, scores.json and badge.svg to this folder. */
+  reportDir?: string;
 }
 
 /** The `check` command. Returns the process exit code (0 ok, 1 below --min, 2 main URL unreachable). */
 export async function runCheckCommand(opts: CheckCommandOptions, io: CliIo): Promise<number> {
   const c = createColors(io.color);
   const min = opts.min ?? 0;
+  const project = detectProject(opts.cwd ?? io.cwd);
   let report: CheckReport;
   try {
-    report = await runChecks(opts.url, { timeout: opts.timeout, loadPlaywright: opts.loadPlaywright });
+    report = await runChecks(opts.url, { timeout: opts.timeout, loadPlaywright: opts.loadPlaywright, project });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     if (opts.json) io.out(JSON.stringify({ url: opts.url, error: message, score: null }, null, 2) + "\n");
@@ -456,10 +628,22 @@ export async function runCheckCommand(opts: CheckCommandOptions, io: CliIo): Pro
     return 2;
   }
   const passed = report.score >= min;
+  const written = opts.reportDir ? writeReport(opts.reportDir, report) : null;
   if (opts.json) {
-    io.out(JSON.stringify({ ...report, min, passed }, null, 2) + "\n");
+    io.out(JSON.stringify({ ...report, min, passed, ...(written ? { comparison: written.comparison, files: written.files } : {}) }, null, 2) + "\n");
   } else {
-    io.out(renderReport(report, { colors: c, min }));
+    io.out(renderReport(report, { colors: c, min, project, shellCwd: io.cwd }));
+    if (written) {
+      const cmp = written.comparison;
+      if (cmp) {
+        const d = cmp.current - cmp.previous;
+        const tone = d > 0 ? c.green : d < 0 ? c.red : c.dim;
+        io.out(`\n  ${c.bold("Since last report")} ${cmp.previous} → ${cmp.current} ${tone(`(${d >= 0 ? "+" : ""}${d})`)}\n`);
+        if (cmp.fixed.length) io.out(`  ${c.green("improved")} ${cmp.fixed.join(", ")}\n`);
+        if (cmp.regressed.length) io.out(`  ${c.red("got worse")} ${cmp.regressed.join(", ")}\n`);
+      }
+      io.out(`\n  Report written to ${relative(io.cwd, opts.reportDir!) || "."}/ (report.md, scores.json, badge.svg)\n`);
+    }
   }
   return passed ? 0 : 1;
 }

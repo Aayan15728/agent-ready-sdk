@@ -26,15 +26,15 @@ Everything is on by default. Each feature can be turned off.
 | robots.txt with explicit rules for 15 AI crawlers and a Content-Signal line | `/robots.txt` |
 | Content Signals (`search`, `ai-input`, `ai-train`) | robots.txt and a `Content-Signal` header |
 | Read-only MCP server: agents can list, search and read your pages | `/mcp`, card at `/.well-known/mcp/server-card.json` |
-| Markdown sitemap | `/sitemap.md` |
+| Agent-friendly sitemap: `sitemap.md` grouped by section with page descriptions, a generated `sitemap.xml` if you have none, and robots.txt pointing agents to both | `/sitemap.md`, `/sitemap.xml` |
 | Agent Skills index with a generated "how to read this site" skill | `/.well-known/agent-skills/index.json` |
 | ARD catalog, RFC 9727 API catalog, OpenAPI | `/.well-known/ard.json`, `/.well-known/api-catalog`, `/.well-known/openapi.json` |
 | Discovery `Link` headers on every page | `rel="alternate"`, `rel="describedby"`, `rel="api-catalog"` |
 | Hand-written markdown for chosen pages, with drift checks | `markdown.dir` + `npx agent-ready pages` |
 | Preview of what agents get, next to each page | `/agent-ready/.preview` (development) |
-| Readiness check for any URL | `npx agent-ready check <url>` |
+| An audit that says what failed, why, which file to change and how | `npx agent-ready check <url>` |
 
-If your project already has its own `robots.txt`, `llms.txt` or `/mcp` route, agent-ready finds it and leaves it alone.
+If your project already has its own `robots.txt`, `llms.txt`, `sitemap.xml` or `/mcp` route, agent-ready finds it and leaves it alone.
 
 ## Setup
 
@@ -132,6 +132,7 @@ Only `siteUrl` is required.
 | `robots` | on, unless you have your own | `{ aiBots: "allow" \| "disallow" \| { GPTBot: "disallow" }, disallow: ["/private"] }` or `false`. |
 | `llmsTxt` | on, unless you have your own | `{ title, description, routes, fullLimit }` or `false`. The description defaults to your home page's. |
 | `mcp` | `/mcp`, unless you have that route | `{ path: "/agent/mcp" }` or `false`. |
+| `sitemap` | on, unless you have your own | Serves `/sitemap.xml` built by following links from your home page (up to 200 pages). `false` turns it off. |
 | `apiCatalog` | `true` | API catalog, OpenAPI and `Link: rel="api-catalog"`. |
 | `discovery` | `true` | Agent Skills index and ARD catalog. |
 | `linkHeader` | `true` | Discovery `Link` headers on HTML pages. |
@@ -154,28 +155,52 @@ It only reads pages your sitemap lists, through the same `exclude` rules, so it 
 claude mcp add --transport http your-site https://your-site.com/mcp
 ```
 
-## Check any site
+## Audit any site
 
 ```bash
-npx agent-ready check https://your-site.com/pricing
-npx agent-ready check https://your-site.com --json --min 80   # for CI
+npx agent-ready check https://your-site.com                 # run it from your project folder
+npx agent-ready check https://your-site.com --report        # also write .agent-ready/report.md
+npx agent-ready check https://your-site.com --json --min 80 # for CI
 ```
 
-It runs 12 weighted checks and tells you how to fix each lost point.
+`check` scores a URL from 0 to 100 and lists every lost point, biggest gain first. Each one says **what** failed, **why** it matters to agents, **where** the fix goes and **how**, with a snippet. Run it from your project folder (or pass `--cwd`) and "where" names your real files: `next.config.ts`, `src/app/layout.tsx`, `public/robots.txt`, `server.ts`.
+
+```
+  Fix first (biggest gains first):
+  → npx agent-ready init fixes 9 of these (up to +73 points) in one step.
+
+   1. +18  Markdown via Accept header  ~2 min · auto-fix: npx agent-ready init
+       What   got text/html, not markdown
+       Why    Coding agents and AI fetchers ask for `Accept: text/markdown` first. Markdown is a
+              fraction of the tokens of HTML, keeps the content and drops the chrome; …
+       Where  next.config.ts, app/agent-ready/[[...path]]/route.ts
+       How    Run `npx agent-ready init` (wraps next.config.ts in withAgent() and adds …).
+
+   5.  +7  JSON-LD structured data  ~10 min
+       What   no JSON-LD in the server-rendered HTML
+       Where  src/app/layout.tsx
+       How    In src/app/layout.tsx (and per page for articles/products):
+              <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({ …
+```
+
+If agent-ready is already set up in the project but the live URL fails the checks it handles, `check` says so: the site is probably not running that code yet.
+
+`--report` writes three files to `.agent-ready/` (or `--out <dir>`): `report.md` with the full audit for you or your coding agent, `scores.json` (versioned schema, for CI) and `badge.svg` for your README. The next run compares against the last one: `Since last report 62 → 93 (+31)`, with what improved and what got worse.
 
 | Check | Points |
 | --- | --- |
-| Markdown via `Accept: text/markdown` | 20 |
-| `/llms.txt` with a title and links | 15 |
-| Markdown via `.md` URL | 10 |
-| robots.txt allows the main AI crawlers | 10 |
-| JSON-LD structured data | 8 |
-| Content is server-rendered (needs Playwright, skipped otherwise) | 8 |
+| Markdown via `Accept: text/markdown` | 18 |
+| `/llms.txt` with a title and links | 14 |
+| Markdown via `.md` URL | 9 |
+| robots.txt allows the main AI crawlers | 9 |
+| Sitemap: valid, listed in robots.txt, and its URLs load (3 sampled) | 8 |
+| JSON-LD structured data | 7 |
+| Content is server-rendered (needs Playwright, skipped otherwise) | 7 |
+| MCP server card and an endpoint that answers `initialize` | 6 |
 | Markdown responses send `Vary: Accept` and a canonical `Link` | 5 |
 | Content Signal in robots.txt or headers | 5 |
-| `/sitemap.xml` or `/sitemap.md` | 5 |
-| Unknown URLs return a real 404 | 5 |
-| Agent Skills discovery index | 5 |
+| Unknown URLs return a real 404 | 4 |
+| Agent Skills discovery index | 4 |
 | Markdown alternate link on the HTML page | 4 |
 
 Exit codes: `0` ok, `1` below `--min`, `2` the URL could not be fetched.
@@ -188,6 +213,24 @@ The example app (`examples/next-app`) was tested with the independent [agent-rea
 - **Full mode: 76/100.** Also passes the MCP server card, MCP `initialize` and `server/discover`, the API catalog and OpenAPI. The remaining failures are OAuth metadata, an A2A agent card and Web Bot Auth keys. agent-ready doesn't fake them: publish them only if your site really runs those services.
 
 One check depends on your pages, not on agent-ready: the text-to-HTML ratio must be above 15%. Next.js App Router pages carry their hydration data inline, often more than half of the HTML, so short pages can fall below it. Pages with more text pass.
+
+## How it compares
+
+Most agent-readiness projects either **scan** a site or **tell a coding agent** what to write. agent-ready is a library that serves everything itself, so it keeps working as pages change, and it comes with the audit and a skill too.
+
+| | agent-ready | [agent-ready-sdk](https://github.com/mlava/agent-ready-sdk) | [agent-ready-skill](https://github.com/RisorseArtificiali/agent-ready-skill) | [agent-ready-geo](https://github.com/ilang-ai/agent-ready-geo) | [agent-readiness-cli](https://github.com/itaides/agent-readiness) |
+| --- | --- | --- | --- | --- | --- |
+| What it is | Library + CLI + skill | Client for a hosted scan API | Skills that grade a **codebase** for coding agents (AGENTS.md, tests, CI) | Skill: your agent writes the files | Scanner |
+| Serves markdown for every page | ✅ from your real HTML | ❌ | ❌ (different goal) | Agent writes it per stack | ❌ |
+| llms.txt / llms-full.txt | ✅ generated, stays current | ❌ | ❌ | Written once | Checks it |
+| robots.txt, Content Signals, sitemap.md, sitemap.xml | ✅ generated | ❌ | ❌ | Written once | Checks them |
+| MCP server (list, search, read pages) | ✅ built in | ❌ | ❌ | Agent builds one | Checks it |
+| Audit with what / why / where / how | ✅ names your files | Fix hints per check | ✅ for repo readiness | — | Fix + verify command per check |
+| Works on localhost and in CI, no account | ✅ | ❌ API key | ✅ | ✅ | ✅ |
+| Report files, badge, run-to-run diff | ✅ | ❌ | ✅ | ❌ | JSON, HTML, markdown reports |
+| Setup | `npx agent-ready init` | API key + code | Install skill | Install skill, agent edits code | `npx` |
+
+The scanner and the codebase skills are good companions: use agent-readiness-cli for its 140+ extra checks, and agent-ready-skill to get your repo ready for coding agents. agent-ready is the part that makes the site itself pass.
 
 ## How it works
 
@@ -211,7 +254,7 @@ One check depends on your pages, not on agent-ready: the text-to-HTML ratio must
 ## Roadmap
 
 - Build-time markdown for static pages.
-- `agent-ready check --crawl` to score every page in the sitemap.
+- `agent-ready check --crawl` to score every page in the sitemap (today it samples three).
 - WebMCP: turn server actions into tools agents can call in the browser.
 
 ## License

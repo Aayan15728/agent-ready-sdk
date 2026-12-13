@@ -75,6 +75,12 @@ export interface AgentReadyOptions {
    * already has an /mcp route. `false` turns it off.
    */
   mcp?: boolean | { path?: string };
+  /**
+   * Generate /sitemap.xml by crawling your pages' links when the project has no sitemap of its own
+   * (app/sitemap.ts, public/sitemap.xml). Default true. llms.txt, sitemap.md and the MCP server use the
+   * same list, so they work on sites without a sitemap too.
+   */
+  sitemap?: boolean;
   /** Name used in the generated skill and catalog. Defaults to the siteUrl host. */
   siteName?: string;
   /**
@@ -114,6 +120,8 @@ export interface ResolvedAgentReadyOptions {
   llms: { title: string; description: string | null; routes: string[] | null; fullLimit: number } | null;
   /** Path of the read-only MCP endpoint, or null when off. */
   mcp: string | null;
+  /** "generate": agent-ready serves /sitemap.xml; "own": the project does; "off": neither is assumed. */
+  sitemap: "generate" | "own" | "off";
   siteName: string;
   cacheTtl: number;
   preview: boolean | null;
@@ -144,6 +152,7 @@ export interface ProjectFiles {
   robots?: boolean;
   llmsTxt?: boolean;
   mcp?: boolean;
+  sitemap?: boolean;
   /** Page paths of markdown files in public/ ("/readme" for public/readme.md). */
   publicMarkdown?: string[];
 }
