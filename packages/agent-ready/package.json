@@ -6,7 +6,9 @@
   "type": "module",
   "sideEffects": false,
   "files": [
-    "dist"
+    "dist",
+    "README.md",
+    "LICENSE"
   ],
   "bin": {
     "agent-ready": "./dist/cli/index.js"
@@ -53,7 +55,7 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tsup": "^9.0.0",
-    "typescript": "^7.0.2",
+    "typescript": "^6.0.3",
     "vitest": "^5.1.2"
   },
   "dependencies": {
@@ -61,5 +63,20 @@
     "linkedom": "^0.18.15",
     "turndown": "^7.2.5",
     "turndown-plugin-gfm": "^1.0.2"
+  },
+  "keywords": [
+    "nextjs",
+    "ai-agents",
+    "markdown",
+    "llms.txt",
+    "agent-ready",
+    "aeo",
+    "geo",
+    "robots.txt",
+    "content-signals",
+    "agent-skills"
+  ],
+  "engines": {
+    "node": ">=20"
   }
 }

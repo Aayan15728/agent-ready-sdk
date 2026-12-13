@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 480" role="img" aria-labelledby="t">
+  <title id="t">Sketch of the Acme Notes editor with three linked notes</title>
+  <rect width="960" height="480" fill="#f5f5fb"/>
+  <rect x="40" y="40" width="880" height="400" rx="18" fill="#fff" stroke="#d9d9e8" stroke-width="2"/>
+  <rect x="40" y="40" width="200" height="400" rx="18" fill="#eef0ff"/>
+  <rect x="64" y="80" width="140" height="14" rx="7" fill="#c7cbf5"/>
+  <rect x="64" y="112" width="110" height="12" rx="6" fill="#dcdff8"/>
+  <rect x="64" y="138" width="124" height="12" rx="6" fill="#dcdff8"/>
+  <rect x="64" y="164" width="96" height="12" rx="6" fill="#dcdff8"/>
+  <rect x="280" y="80" width="300" height="22" rx="8" fill="#1f2033"/>
+  <rect x="280" y="126" width="560" height="12" rx="6" fill="#e3e4ee"/>
+  <rect x="280" y="150" width="520" height="12" rx="6" fill="#e3e4ee"/>
+  <rect x="280" y="174" width="440" height="12" rx="6" fill="#e3e4ee"/>
+  <g fill="#fff" stroke="#4f46e5" stroke-width="3">
+    <rect x="300" y="250" width="150" height="90" rx="12"/>
+    <rect x="520" y="300" width="150" height="90" rx="12"/>
+    <rect x="720" y="230" width="150" height="90" rx="12"/>
+  </g>
+  <g stroke="#4f46e5" stroke-width="3" stroke-dasharray="8 8" fill="none">
+    <path d="M450 295 C 490 295, 480 345, 520 345"/>
+    <path d="M670 345 C 700 345, 690 275, 720 275"/>
+  </g>
+  <g font-family="ui-sans-serif, system-ui, sans-serif" font-size="18" fill="#1f2033">
+    <text x="322" y="300">Decisions</text>
+    <text x="548" y="350">Roadmap</text>
+    <text x="746" y="280">Interviews</text>
+  </g>
+</svg>

@@ -8,11 +8,68 @@ export interface AgentReadyOptions {
   serveMarkdownToBots?: string[];
   /** Add a Link: rel="alternate" type="text/markdown" header to HTML responses. Default true. */
   linkHeader?: boolean;
+  /**
+   * Markdown twins ("dual pages"). Each way of reaching them can be switched off, and any page can use a
+   * hand-written markdown file instead of the auto-converted one.
+   */
+  markdown?: {
+    /** `Accept: text/markdown` on the normal URL returns markdown. Default true. */
+    negotiation?: boolean;
+    /** `/page.md` (and `/index.md` for the home page) returns markdown. Default true. */
+    suffix?: boolean;
+    /**
+     * Folder (relative to the project root) of hand-written markdown that replaces the converted version:
+     * `<dir>/index.md` for "/", `<dir>/pricing.md` for "/pricing", `<dir>/blog/post.md` for "/blog/post".
+     * Pages without a file keep the auto-converted markdown. Off by default.
+     */
+    dir?: string;
+  };
+  /**
+   * Content Signals (https://contentsignals.org): your choice for how AI may use your content.
+   * Sent as a `Content-Signal` response header and, with `robots`, as a robots.txt directive.
+   */
+  contentSignals?: { search?: boolean; aiInput?: boolean; aiTrain?: boolean };
+  /**
+   * Serve /robots.txt with explicit rules for AI crawlers and the Content-Signal directive.
+   * When set, this replaces app/robots.ts (remove it). Off by default.
+   */
+  robots?: {
+    /** Stance for known AI crawlers and agents: one value for all, or per bot name. Default "allow". */
+    aiBots?: "allow" | "disallow" | Record<string, "allow" | "disallow">;
+    /** Paths disallowed for every user agent, e.g. ["/dashboard"]. */
+    disallow?: string[];
+  };
+  /**
+   * Agent discovery files served from /.well-known: an Agent Skills index with a generated skill that
+   * explains how to read this site, and an ARD catalog of the site's agent resources. Default true.
+   */
+  discovery?: boolean;
+  /**
+   * Publish an RFC 9727 API catalog at /.well-known/api-catalog (+ an OpenAPI description of the
+   * read-only markdown endpoints, and a `Link: rel="api-catalog"` header). Off by default.
+   */
+  apiCatalog?: boolean;
+  /** You serve /llms.txt (as `agent-ready init` sets up): adds `Link: </llms.txt>; rel="describedby"`. Default true. */
+  llmsTxt?: boolean;
+  /** Name used in the generated skill and catalog. Defaults to the siteUrl host. */
+  siteName?: string;
 }
 
+export type AiBotStance = "allow" | "disallow";
+
 /** Fully resolved options, as read back at runtime by route handlers. */
-export interface ResolvedAgentReadyOptions extends Required<Omit<AgentReadyOptions, "serveMarkdownToBots">> {
+export interface ResolvedAgentReadyOptions {
+  siteUrl: string;
+  exclude: string[];
   serveMarkdownToBots: string[];
+  linkHeader: boolean;
+  markdown: { negotiation: boolean; suffix: boolean; dir: string | null };
+  contentSignals: { search?: boolean; aiInput?: boolean; aiTrain?: boolean } | null;
+  robots: { aiBots: AiBotStance | Record<string, AiBotStance>; disallow: string[] } | null;
+  discovery: boolean;
+  apiCatalog: boolean;
+  llmsTxt: boolean;
+  siteName: string;
 }
 
 /** Internal route the rewrites point to. App Router folder: app/agent-ready/[[...path]]/route.ts
@@ -22,3 +79,12 @@ export const INTERNAL_ROUTE = "/agent-ready";
 export const INTERNAL_HEADER = "x-agent-ready-internal";
 /** Env var withAgent() writes (JSON of ResolvedAgentReadyOptions) via nextConfig.env, read by handlers. */
 export const CONFIG_ENV = "AGENT_READY_CONFIG";
+/**
+ * First path segment after INTERNAL_ROUTE that marks a rewrite: `/agent-ready/.resource/<kind>` serves a
+ * generated resource, `/agent-ready/.md/<page>` is an explicit `.md` request. Path segments (not query
+ * flags) because Next.js does not pass a rewrite destination's query to app route handlers.
+ * Real page paths never produce them: the Accept rules only match paths without dotted segments at the end,
+ * and a request that does reach them only gets public, generated content.
+ */
+export const RESOURCE_SEGMENT = ".resource";
+export const SUFFIX_SEGMENT = ".md";

@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Configuration reference | Acme Docs</title>
+  <meta name="description" content="Every option you can set in acme.config.ts, with defaults and examples.">
+  <link rel="canonical" href="https://docs.acme.dev/reference/config">
+  <script src="/_next/static/chunks/main.js" defer></script>
+</head>
+<body>
+  <div id="__next">
+  <header class="docs-header">
+    <a href="/" class="logo">Acme Docs</a>
+    <div class="search"><input type="search" placeholder="Search docs... (Ctrl+K)"></div>
+    <nav><a href="/guides">Guides</a> <a href="/reference">Reference</a> <a href="https://acme.dev/changelog">Changelog</a></nav>
+  </header>
+  <div class="docs-layout">
+    <aside class="docs-sidebar">
+      <nav aria-label="Docs navigation">
+        <h5>Getting started</h5>
+        <ul><li><a href="/">Introduction</a></li><li><a href="/quickstart">Quickstart</a></li><li><a href="/concepts">Core concepts</a></li></ul>
+        <h5>Reference</h5>
+        <ul><li><a href="/reference/cli">CLI</a></li><li><a href="/reference/config" aria-current="page">Configuration</a></li><li><a href="/reference/api">REST API</a></li><li><a href="/reference/sdk">SDK</a></li></ul>
+      </nav>
+    </aside>
+    <main class="docs-content">
+      <nav class="breadcrumbs"><a href="/">Docs</a> / <a href="/reference">Reference</a> / Configuration</nav>
+      <article>
+      <h1 id="configuration-reference">Configuration reference<a class="anchor" href="#configuration-reference">¶</a></h1>
+      <p>Acme is configured with a single TypeScript file. This page lists every option, its default value and the version it was introduced in. Run <code>acme init</code> to generate a starter file.</p>
+      <div class="callout callout-warning"><p><strong>Note:</strong> options marked <s>deprecated</s> will be removed in v5.</p></div>
+      <pre><code class="language-bash">npm install --save-dev acme
+npx acme init</code></pre>
+      <h2 id="options">Options at a glance</h2>
+      <table>
+        <thead>
+          <tr><th>Option</th><th>Type</th><th align="center">Default</th><th>Description</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>outDir</code></td><td><code>string</code></td><td>"dist"</td><td>Where build output is written.</td></tr>
+          <tr><td><code>regions</code></td><td><code>string[]</code></td><td>["iad1"]</td><td>Regions to deploy functions to. See <a href="/reference/regions">regions</a>.</td></tr>
+          <tr><td><code>cache</code></td><td><code>"auto" | "off"</code></td><td>"auto"</td><td>Build cache behaviour.</td></tr>
+          <tr><td><code>legacyMode</code></td><td><code>boolean</code></td><td>false</td><td><s>Deprecated.</s> Use the v3 runtime.</td></tr>
+        </tbody>
+      </table>
+      <h3>Limits</h3>
+      <table class="limits">
+        <tr><td>Max bundle size</td><td>50 MB</td></tr>
+        <tr><td>Max regions</td><td>18</td></tr>
+        <tr><td>Build timeout</td><td>45 minutes</td></tr>
+      </table>
+      
+      <h2 id="install">Installation<a class="anchor" href="#install" aria-label="Permalink">#</a></h2>
+      <p>This section explains installation in detail. The CLI reads its settings from <code>acme.config.ts</code> at the root of your project, and every option can be overridden with a command-line flag. Options are merged in a predictable order: defaults, then the config file, then environment variables, then flags.</p>
+      <p>Most projects never need to change the defaults for installation, but large monorepos and teams with strict compliance requirements usually do. The examples below cover the common cases; see the API reference for every option.</p>
+      <div class="code-block">
+        <div class="code-header"><span>acme.config.ts</span><button class="copy" aria-label="Copy code">Copy</button></div>
+        <pre class="language-ts"><code class="language-ts"><span class="token keyword">import</span> { defineConfig } <span class="token keyword">from</span> <span class="token string">"acme"</span>;
+
+<span class="token keyword">export default</span> defineConfig({
+  install: {
+    enabled: <span class="token boolean">true</span>,
+    retries: 1,
+  },
+});
+</code></pre>
+      </div>
+      <ul>
+        <li><code>enabled</code>: turn installation on or off.</li>
+        <li><code>retries</code>: how many times to retry before failing the build.</li>
+      </ul>
+
+
+      <h2 id="config">Configuration<a class="anchor" href="#config" aria-label="Permalink">#</a></h2>
+      <p>This section explains configuration in detail. The CLI reads its settings from <code>acme.config.ts</code> at the root of your project, and every option can be overridden with a command-line flag. Options are merged in a predictable order: defaults, then the config file, then environment variables, then flags.</p>
+      <p>Most projects never need to change the defaults for configuration, but large monorepos and teams with strict compliance requirements usually do. The examples below cover the common cases; see the API reference for every option.</p>
+      <div class="code-block">
+        <div class="code-header"><span>acme.config.ts</span><button class="copy" aria-label="Copy code">Copy</button></div>
+        <pre class="language-ts"><code class="language-ts"><span class="token keyword">import</span> { defineConfig } <span class="token keyword">from</span> <span class="token string">"acme"</span>;
+
+<span class="token keyword">export default</span> defineConfig({
+  config: {
+    enabled: <span class="token boolean">true</span>,
+    retries: 2,
+  },
+});
+</code></pre>
+      </div>
+      <ul>
+        <li><code>enabled</code>: turn configuration on or off.</li>
+        <li><code>retries</code>: how many times to retry before failing the build.</li>
+      </ul>
+
+
+      <h2 id="routing">Routing<a class="anchor" href="#routing" aria-label="Permalink">#</a></h2>
+      <p>This section explains routing in detail. The CLI reads its settings from <code>acme.config.ts</code> at the root of your project, and every option can be overridden with a command-line flag. Options are merged in a predictable order: defaults, then the config file, then environment variables, then flags.</p>
+      <p>Most projects never need to change the defaults for routing, but large monorepos and teams with strict compliance requirements usually do. The examples below cover the common cases; see the API reference for every option.</p>
+      <div class="code-block">
+        <div class="code-header"><span>acme.config.ts</span><button class="copy" aria-label="Copy code">Copy</button></div>
+        <pre class="language-ts"><code class="language-ts"><span class="token keyword">import</span> { defineConfig } <span class="token keyword">from</span> <span class="token string">"acme"</span>;
+
+<span class="token keyword">export default</span> defineConfig({
+  routing: {
+    enabled: <span class="token boolean">true</span>,
+    retries: 3,
+  },
+});
+</code></pre>
+      </div>
+      <ul>
+        <li><code>enabled</code>: turn routing on or off.</li>
+        <li><code>retries</code>: how many times to retry before failing the build.</li>
+      </ul>
+
+
+      <h2 id="caching">Caching<a class="anchor" href="#caching" aria-label="Permalink">#</a></h2>
+      <p>This section explains caching in detail. The CLI reads its settings from <code>acme.config.ts</code> at the root of your project, and every option can be overridden with a command-line flag. Options are merged in a predictable order: defaults, then the config file, then environment variables, then flags.</p>
+      <p>Most projects never need to change the defaults for caching, but large monorepos and teams with strict compliance requirements usually do. The examples below cover the common cases; see the API reference for every option.</p>
+      <div class="code-block">
+        <div class="code-header"><span>acme.config.ts</span><button class="copy" aria-label="Copy code">Copy</button></div>
+        <pre class="language-ts"><code class="language-ts"><span class="token keyword">import</span> { defineConfig } <span class="token keyword">from</span> <span class="token string">"acme"</span>;
+
+<span class="token keyword">export default</span> defineConfig({
+  caching: {
+    enabled: <span class="token boolean">true</span>,
+    retries: 4,
+  },
+});
+</code></pre>
+      </div>
+      <ul>
+        <li><code>enabled</code>: turn caching on or off.</li>
+        <li><code>retries</code>: how many times to retry before failing the build.</li>
+      </ul>
+
+
+      <h2 id="env">Environment variables<a class="anchor" href="#env" aria-label="Permalink">#</a></h2>
+      <p>This section explains environment variables in detail. The CLI reads its settings from <code>acme.config.ts</code> at the root of your project, and every option can be overridden with a command-line flag. Options are merged in a predictable order: defaults, then the config file, then environment variables, then flags.</p>
+      <p>Most projects never need to change the defaults for environment variables, but large monorepos and teams with strict compliance requirements usually do. The examples below cover the common cases; see the API reference for every option.</p>
+      <div class="code-block">
+        <div class="code-header"><span>acme.config.ts</span><button class="copy" aria-label="Copy code">Copy</button></div>
+        <pre class="language-ts"><code class="language-ts"><span class="token keyword">import</span> { defineConfig } <span class="token keyword">from</span> <span class="token string">"acme"</span>;
+
+<span class="token keyword">export default</span> defineConfig({
+  env: {
+    enabled: <span class="token boolean">true</span>,
+    retries: 5,
+  },
+});
+</code></pre>
+      </div>
+      <ul>
+        <li><code>enabled</code>: turn environment variables on or off.</li>
+        <li><code>retries</code>: how many times to retry before failing the build.</li>
+      </ul>
+
+
+      <h2 id="deploy">Deployments<a class="anchor" href="#deploy" aria-label="Permalink">#</a></h2>
+      <p>This section explains deployments in detail. The CLI reads its settings from <code>acme.config.ts</code> at the root of your project, and every option can be overridden with a command-line flag. Options are merged in a predictable order: defaults, then the config file, then environment variables, then flags.</p>
+      <p>Most projects never need to change the defaults for deployments, but large monorepos and teams with strict compliance requirements usually do. The examples below cover the common cases; see the API reference for every option.</p>
+      <div class="code-block">
+        <div class="code-header"><span>acme.config.ts</span><button class="copy" aria-label="Copy code">Copy</button></div>
+        <pre class="language-ts"><code class="language-ts"><span class="token keyword">import</span> { defineConfig } <span class="token keyword">from</span> <span class="token string">"acme"</span>;
+
+<span class="token keyword">export default</span> defineConfig({
+  deploy: {
+    enabled: <span class="token boolean">true</span>,
+    retries: 6,
+  },
+});
+</code></pre>
+      </div>
+      <ul>
+        <li><code>enabled</code>: turn deployments on or off.</li>
+        <li><code>retries</code>: how many times to retry before failing the build.</li>
+      </ul>
+
+
+      <h2 id="logs">Logs<a class="anchor" href="#logs" aria-label="Permalink">#</a></h2>
+      <p>This section explains logs in detail. The CLI reads its settings from <code>acme.config.ts</code> at the root of your project, and every option can be overridden with a command-line flag. Options are merged in a predictable order: defaults, then the config file, then environment variables, then flags.</p>
+      <p>Most projects never need to change the defaults for logs, but large monorepos and teams with strict compliance requirements usually do. The examples below cover the common cases; see the API reference for every option.</p>
+      <div class="code-block">
+        <div class="code-header"><span>acme.config.ts</span><button class="copy" aria-label="Copy code">Copy</button></div>
+        <pre class="language-ts"><code class="language-ts"><span class="token keyword">import</span> { defineConfig } <span class="token keyword">from</span> <span class="token string">"acme"</span>;
+
+<span class="token keyword">export default</span> defineConfig({
+  logs: {
+    enabled: <span class="token boolean">true</span>,
+    retries: 7,
+  },
+});
+</code></pre>
+      </div>
+      <ul>
+        <li><code>enabled</code>: turn logs on or off.</li>
+        <li><code>retries</code>: how many times to retry before failing the build.</li>
+      </ul>
+
+
+      <h2 id="domains">Domains<a class="anchor" href="#domains" aria-label="Permalink">#</a></h2>
+      <p>This section explains domains in detail. The CLI reads its settings from <code>acme.config.ts</code> at the root of your project, and every option can be overridden with a command-line flag. Options are merged in a predictable order: defaults, then the config file, then environment variables, then flags.</p>
+      <p>Most projects never need to change the defaults for domains, but large monorepos and teams with strict compliance requirements usually do. The examples below cover the common cases; see the API reference for every option.</p>
+      <div class="code-block">
+        <div class="code-header"><span>acme.config.ts</span><button class="copy" aria-label="Copy code">Copy</button></div>
+        <pre class="language-ts"><code class="language-ts"><span class="token keyword">import</span> { defineConfig } <span class="token keyword">from</span> <span class="token string">"acme"</span>;
+
+<span class="token keyword">export default</span> defineConfig({
+  domains: {
+    enabled: <span class="token boolean">true</span>,
+    retries: 8,
+  },
+});
+</code></pre>
+      </div>
+      <ul>
+        <li><code>enabled</code>: turn domains on or off.</li>
+        <li><code>retries</code>: how many times to retry before failing the build.</li>
+      </ul>
+
+      <nav class="pagination"><a href="/reference/cli" class="prev">← CLI</a><a href="/reference/api" class="next">REST API →</a></nav>
+      </article>
+    </main>
+    <aside class="toc"><h5>On this page</h5><ul><li><a href="#options">Options at a glance</a></li><li><a href="#install">Installation</a></li></ul></aside>
+  </div>
+  <footer class="docs-footer"><a href="https://github.com/acme/docs/edit/main/reference/config.mdx">Edit this page on GitHub</a> · Was this page helpful? <button>Yes</button><button>No</button></footer>
+  </div>
+  <script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{}}}</script>
+</body>
+</html>

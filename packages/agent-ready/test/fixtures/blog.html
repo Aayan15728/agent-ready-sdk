@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>How we cut our cold starts by 80% – The Acme Blog</title>
+  <meta name="description" content="A deep dive into how we rebuilt our function runtime to start in under 50ms.">
+  <meta property="og:title" content="How we cut our cold starts by 80%">
+  <meta property="og:image" content="https://acme.dev/og/cold-starts.png">
+  <link rel="canonical" href="https://acme.dev/blog/cold-starts">
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BlogPosting","headline":"How we cut our cold starts by 80%"}</script>
+</head>
+<body>
+  <header class="site-header">
+    <a href="/" class="brand">The Acme Blog</a>
+    <nav><a href="/blog">All posts</a> <a href="/blog/tags/engineering">Engineering</a> <a href="/blog/tags/product">Product</a> <a href="/rss.xml">RSS</a></nav>
+  </header>
+  <div class="layout">
+    <article class="post">
+      <header class="post-header">
+        <p class="eyebrow"><a href="/blog/tags/engineering">Engineering</a></p>
+        <h1>How we cut our cold starts by 80%</h1>
+        <p class="byline">By <a href="/authors/jane">Jane Doe</a> · <time datetime="2026-11-02">November 2, 2026</time> · 9 min read</p>
+      </header>
+      <figure>
+        <img src="images/cold-start-chart.png" alt="Chart: p50 cold start dropped from 250ms to 48ms" width="960" height="540">
+        <figcaption>Cold start latency before and after the new runtime.</figcaption>
+      </figure>
+      <p>Cold starts have been the most requested fix on our <a href="../roadmap">public roadmap</a> for two years. Every serverless function that has been idle for a while needs to boot a fresh isolate, load its code and run its top-level initialisation before it can answer the first request. For our customers that meant a p50 of 250 milliseconds on the first hit, which is noticeable on any interactive page.</p>
+      <p>This post walks through the three changes that got us to 48 milliseconds: <a href="#snapshotting">snapshotting</a>, <a href="#prewarming">predictive pre-warming</a> and a <del>complete rewrite</del> careful refactor of our module loader. If you only want the numbers, skip to the <a href="#results">results</a>.</p>
+      <h2 id="snapshotting">Snapshotting the heap</h2>
+      <p>The biggest win came from taking a V8 heap snapshot after the user's module has been evaluated. Restoring a snapshot is far cheaper than re-running the initialisation code, especially for frameworks that build large route tables on startup.</p>
+      <img data-src="/blog/images/snapshot-diagram.png" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="Diagram of the snapshot pipeline" class="lazyload">
+      <blockquote><p>Snapshots turned out to be the single most effective change, accounting for roughly 60% of the improvement.</p></blockquote>
+      <h2 id="prewarming">Predictive pre-warming</h2>
+      <p>We trained a small model on request timing data to predict when a function is about to receive traffic. The details are in our <a href="https://research.acme.dev/papers/prewarm.pdf">research paper</a> and the code is on <a href="//github.com/acme/prewarm">GitHub</a>.</p>
+      <ul>
+        <li>Functions with regular traffic are kept warm automatically.</li>
+        <li>Bursty functions get a warm pool sized from the last 24 hours.</li>
+        <li>Idle functions cost nothing.</li>
+      </ul>
+      <picture>
+        <source srcset="/blog/images/prewarm.avif" type="image/avif">
+        <img src="/blog/images/prewarm.png" srcset="/blog/images/prewarm.png 1x, /blog/images/prewarm@2x.png 2x" alt="Pre-warming hit rate over a week">
+      </picture>
+      <h2 id="results">Results</h2>
+      <p>Across all regions the p50 cold start is now 48ms and the p99 is 190ms. You can read more about our runtime in the <a href="/docs/runtime">runtime docs</a>, or <a href="mailto:eng@acme.dev">email the team</a> with questions.</p>
+      <p><a href="/blog/cold-starts#comments"><img src="/blog/images/comment-icon.png" alt="Join the discussion"></a></p>
+      <footer class="post-footer"><p>Tags: <a href="/blog/tags/performance">performance</a>, <a href="/blog/tags/runtime">runtime</a></p></footer>
+    </article>
+    <aside class="sidebar">
+      <h3>Related posts</h3>
+      <ul>
+        <li><a href="/blog/edge-network">Inside our edge network</a></li>
+        <li><a href="/blog/isolates">Why we bet on isolates</a></li>
+      </ul>
+      <div class="newsletter-popup"><p>Subscribe to the newsletter!</p></div>
+    </aside>
+  </div>
+  <section id="comments">
+    <form class="comment-form"><textarea name="comment"></textarea><button>Post comment</button></form>
+  </section>
+  <footer class="site-footer"><p>© 2026 Acme. <a href="/privacy">Privacy</a></p></footer>
+  <img src="https://acme.dev/pixel.gif?page=cold-starts" alt="" width="1" height="1">
+  <script src="/analytics.js"></script>
+</body>
+</html>
