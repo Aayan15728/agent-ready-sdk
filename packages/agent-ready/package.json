@@ -3,6 +3,13 @@
   "version": "0.1.0",
   "description": "Make your website readable by AI agents: markdown for every page, llms.txt, robots.txt AI rules, Content Signals and a read-only MCP server. Next.js and Node.js.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Aayan15728/agent-ready-sdk.git",
+    "directory": "packages/agent-ready"
+  },
+  "homepage": "https://github.com/Aayan15728/agent-ready-sdk#readme",
+  "bugs": "https://github.com/Aayan15728/agent-ready-sdk/issues",
   "type": "module",
   "sideEffects": false,
   "files": [

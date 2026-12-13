@@ -18,5 +18,5 @@ export function readVersion(): string {
 }
 
 export function userAgent(version = readVersion()): string {
-  return `agent-ready-check/${version} (+https://github.com/agent-ready)`;
+  return `agent-ready-check/${version} (+https://github.com/Aayan15728/agent-ready-sdk)`;
 }

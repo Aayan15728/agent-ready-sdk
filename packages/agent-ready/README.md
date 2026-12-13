@@ -107,7 +107,8 @@ createServer((req, res) => agent(req, res, () => yourHandler(req, res)));
 agent-ready ships a skill that tells coding agents (Claude Code, Cursor, Codex and others) how to set it up and use it:
 
 ```bash
-npx agent-ready skill   # writes .claude/skills/agent-ready/SKILL.md
+npx agent-ready skill                          # writes .claude/skills/agent-ready/SKILL.md
+npx skills add Aayan15728/agent-ready-sdk      # or install it with the skills CLI
 ```
 
 Then ask your agent to "make this site agent-ready". The skill walks it through six steps: take a baseline with `check --report`, ask you only what it can't find out (production URL, private pages, AI training, keep your own robots.txt or not), run `init`, configure, fix what `check` reports file by file, and report the before and after score. It also lists the gotchas that break setups (auth proxies, localhost `siteUrl` in production, CDNs dropping `Vary`). The skill is in this repo at [`skills/agent-ready/SKILL.md`](skills/agent-ready/SKILL.md).
