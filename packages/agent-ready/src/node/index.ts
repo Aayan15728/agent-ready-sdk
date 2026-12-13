@@ -58,7 +58,7 @@ export function routeRequest(
   if (method !== "GET" && method !== "HEAD") return null;
 
   const resources: Record<string, string | false> = {
-    "/sitemap.md": "sitemap-md",
+    "/sitemap.md": config.sitemapMd ? "sitemap-md" : false,
     "/robots.txt": config.robots ? "robots" : false,
     "/llms.txt": config.llms ? "llms" : false,
     "/llms-full.txt": config.llms ? "llms-full" : false,

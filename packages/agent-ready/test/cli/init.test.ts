@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { planInit, runInit } from "../../src/cli/init.js";
+import { main } from "../../src/cli/main.js";
 import { cleanupFixtures, createTestIo, fixture, NEXT_PKG } from "./helpers.js";
 
 afterAll(cleanupFixtures);
@@ -82,13 +83,25 @@ describe("init: next.config shapes", () => {
     expect(config.startsWith(`// @ts-check\nimport { withAgent } from "agent-ready/next";\n`)).toBe(true);
     expect(config).toContain(`export default withAgent({\n  images:`);
     expect(config).toContain(`}, {\n  siteUrl: "https://example.com",\n`);
-    expect(config).toContain("contentSignals: { search: true, aiInput: true },\n});\n");
+    expect(config).toContain("contentSignals: { search: true, aiInput: true },\n  // Also generated: robots.txt (AI crawler rules), sitemap.xml (if you have none) and sitemap.md. Turn off with robots: false or sitemap: false.\n});\n");
     expect(config).not.toContain("TODO");
     const evaluated = await evaluateConfig(dir, "next.config.mjs");
     expect(evaluated.images).toEqual({ domains: ["a.com"] });
     expect(evaluated.__agentOptions).toEqual({ siteUrl: "https://example.com", contentSignals: { search: true, aiInput: true } });
     // JS project → JS route file
     expect(existsSync(join(dir, "app/agent-ready/[[...path]]/route.js"))).toBe(true);
+  });
+
+  it("--no-robots and --no-sitemap write robots: false and sitemap: false", async () => {
+    const dir = fixture({ "package.json": NEXT_PKG, "app/page.tsx": "", "next.config.mjs": "export default {};\n" });
+    const io = createTestIo({ cwd: dir });
+    expect(await main(["init", "--yes", "--site-url", "https://example.com", "--no-robots", "--no-sitemap"], { io, noInstall: true })).toBe(0);
+    const config = read(dir, "next.config.mjs");
+    expect(config).toContain("robots: false, // no generated robots.txt");
+    expect(config).toContain("sitemap: false, // no generated sitemap.xml or sitemap.md");
+    expect(config).not.toContain("Also generated");
+    const evaluated = await evaluateConfig(dir, "next.config.mjs");
+    expect(evaluated.__agentOptions).toMatchObject({ robots: false, sitemap: false });
   });
 
   it("wraps `module.exports = nextConfig` in next.config.js with require()", async () => {
@@ -262,7 +275,7 @@ describe("init: diff output and prompt", () => {
     expect(io.prompts).toEqual(["Apply? (y/N) "]);
     const out = io.text();
     expect(out).toContain("--- /dev/null\n+++ b/app/agent-ready/[[...path]]/route.ts\n@@ -0,0 +1,3 @@\n+// agent-ready:");
-    expect(out).toContain("--- a/next.config.ts\n+++ b/next.config.ts\n@@ -1,8 +1,15 @@");
+    expect(out).toContain("--- a/next.config.ts\n+++ b/next.config.ts\n@@ -1,8 +1,16 @@");
     expect(out).toContain("-export default nextConfig;\n+export default withAgent(nextConfig, {");
     expect(out).toContain(" import type { NextConfig } from \"next\";\n+import { withAgent } from \"agent-ready/next\";");
     expect(out).toContain("Aborted");

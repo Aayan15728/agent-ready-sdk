@@ -204,7 +204,7 @@ export function buildRewrites(resolved: ResolvedAgentReadyOptions, basePath = ""
   void basePath;
 
   // Generated resources first, so e.g. /sitemap.md is not taken by the .md suffix rule.
-  resource("/sitemap.md", "sitemap-md");
+  if (resolved.sitemapMd) resource("/sitemap.md", "sitemap-md");
   if (resolved.sitemap === "generate") rootResource("/sitemap.xml", "sitemap-xml");
   if (resolved.robots) rootResource("/robots.txt", "robots");
   if (resolved.llms) {

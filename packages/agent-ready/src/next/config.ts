@@ -74,6 +74,10 @@ function normalizeResolved(o: AgentReadyOptions & { siteUrl: string; exclude: st
         fullLimit: typeof lo.fullLimit === "number" && lo.fullLimit >= 0 ? Math.floor(lo.fullLimit) : 50,
       }
     : null;
+  if (o.sitemap !== undefined && typeof o.sitemap !== "boolean" && (typeof o.sitemap !== "object" || o.sitemap === null)) {
+    throw new Error("agent-ready: sitemap must be true, false or { xml, markdown }.");
+  }
+  const sitemapOpt = o.sitemap === false ? { xml: false, markdown: false } : typeof o.sitemap === "object" ? o.sitemap : {};
   const mcpOn = o.mcp === undefined ? !project.mcp : o.mcp !== false;
   const mcpPath = mcpOn ? normalizeGlob((typeof o.mcp === "object" && o.mcp?.path) || "/mcp") : null;
   if (mcpPath !== null && (mcpPath === "/" || /[*?:()]/.test(mcpPath))) {
@@ -92,7 +96,8 @@ function normalizeResolved(o: AgentReadyOptions & { siteUrl: string; exclude: st
     llmsTxt: llmsOn,
     llms,
     mcp: mcpPath,
-    sitemap: project.sitemap ? "own" : o.sitemap === false ? "off" : "generate",
+    sitemap: project.sitemap ? "own" : sitemapOpt.xml === false ? "off" : "generate",
+    sitemapMd: sitemapOpt.markdown !== false,
     siteName,
     cacheTtl: typeof o.cacheTtl === "number" && Number.isFinite(o.cacheTtl) && o.cacheTtl >= 0 ? Math.floor(o.cacheTtl) : 60,
     preview: typeof o.preview === "boolean" ? o.preview : null,

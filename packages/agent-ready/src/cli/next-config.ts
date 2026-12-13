@@ -23,7 +23,14 @@ const IMPORT_ESM = `import { withAgent } from "agent-ready/next";`;
 const IMPORT_CJS = `const { withAgent } = require("agent-ready/next");`;
 
 /** Code for the withAgent options object literal (multi-line, 2-space indented, no trailing newline). */
-export function optionsObjectCode(siteUrl: string | undefined): string {
+export interface GeneratedFiles {
+  /** false: write `robots: false` (no generated robots.txt). */
+  robots?: boolean;
+  /** false: write `sitemap: false` (no generated sitemap.xml or sitemap.md). */
+  sitemap?: boolean;
+}
+
+export function optionsObjectCode(siteUrl: string | undefined, gen: GeneratedFiles = {}): string {
   const url = siteUrl
     ? [`  siteUrl: ${JSON.stringify(siteUrl)},`]
     : [
@@ -36,13 +43,26 @@ export function optionsObjectCode(siteUrl: string | undefined): string {
     "  // How AI may use your content (https://contentsignals.org). Add aiTrain: true or false to say",
     "  // whether models may train on it.",
     "  contentSignals: { search: true, aiInput: true },",
+    ...generatedLines(gen),
     "}",
   ].join("\n");
 }
 
+function generatedLines(gen: GeneratedFiles): string[] {
+  const off: string[] = [];
+  if (gen.robots === false) off.push("  robots: false, // no generated robots.txt");
+  if (gen.sitemap === false) off.push("  sitemap: false, // no generated sitemap.xml or sitemap.md");
+  if (gen.robots !== false || gen.sitemap !== false) {
+    const on = [gen.robots !== false ? "robots.txt (AI crawler rules)" : "", gen.sitemap !== false ? "sitemap.xml (if you have none) and sitemap.md" : ""].filter(Boolean).join(", ");
+    const flags = [gen.robots !== false ? "robots: false" : "", gen.sitemap !== false ? "sitemap: false" : ""].filter(Boolean).join(" or ");
+    off.unshift(`  // Also generated: ${on}. Turn off with ${flags}.`);
+  }
+  return off;
+}
+
 /** A brand new next.config when the project has none. */
-export function newNextConfig(kind: "ts" | "mjs", siteUrl: string | undefined): string {
-  const opts = optionsObjectCode(siteUrl);
+export function newNextConfig(kind: "ts" | "mjs", siteUrl: string | undefined, gen: GeneratedFiles = {}): string {
+  const opts = optionsObjectCode(siteUrl, gen);
   if (kind === "ts") {
     return [
       `import type { NextConfig } from "next";`,
@@ -208,7 +228,7 @@ function headerEnd(src: string): number {
 }
 
 /** Wrap the default export of a next.config source with withAgent(). */
-export function wrapNextConfig(src: string, opts: { siteUrl?: string; fileName?: string }): WrapResult {
+export function wrapNextConfig(src: string, opts: { siteUrl?: string; fileName?: string } & GeneratedFiles): WrapResult {
   const masked = maskCode(src);
   if (/\bwithAgent\s*\(/.test(masked)) return { status: "already" };
 
@@ -237,14 +257,14 @@ export function wrapNextConfig(src: string, opts: { siteUrl?: string; fileName?:
     return { status: "unsupported", reason: `\`${ident[0]}\` is a function (phase-based config)` };
   }
 
-  const wrapped = `withAgent(${expr}, ${optionsObjectCode(opts.siteUrl)})`;
+  const wrapped = `withAgent(${expr}, ${optionsObjectCode(opts.siteUrl, opts)})`;
   const replaced = src.slice(0, exprStart) + wrapped + src.slice(exprEnd);
   const code = insertImport(replaced, maskCode(replaced), format);
   return { status: "wrapped", code, format };
 }
 
 /** Manual instructions shown when automatic wrapping is not possible. */
-export function manualWrapInstructions(fileName: string, siteUrl: string | undefined): string {
+export function manualWrapInstructions(fileName: string, siteUrl: string | undefined, gen: GeneratedFiles = {}): string {
   const cjs = fileName.endsWith(".cjs");
   const imp = cjs ? IMPORT_CJS : IMPORT_ESM;
   return [
@@ -253,6 +273,6 @@ export function manualWrapInstructions(fileName: string, siteUrl: string | undef
     `  ${imp}`,
     "",
     `  // wrap the object your config resolves to:`,
-    `  withAgent(nextConfig, ${optionsObjectCode(siteUrl).replace(/\n/g, "\n  ")})`,
+    `  withAgent(nextConfig, ${optionsObjectCode(siteUrl, gen).replace(/\n/g, "\n  ")})`,
   ].join("\n");
 }

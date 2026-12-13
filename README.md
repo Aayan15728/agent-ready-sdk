@@ -36,6 +36,20 @@ Everything is on by default. Each feature can be turned off.
 
 If your project already has its own `robots.txt`, `llms.txt`, `sitemap.xml` or `/mcp` route, agent-ready finds it and leaves it alone.
 
+Don't want a generated file? Turn it off:
+
+```ts
+withAgent(nextConfig, {
+  siteUrl: "https://your-site.com",
+  robots: false,                  // no robots.txt
+  sitemap: false,                 // no sitemap.xml or sitemap.md ({ xml: false } or { markdown: false } for one)
+  llmsTxt: false,                 // no llms.txt / llms-full.txt
+  mcp: false,                     // no MCP server
+});
+```
+
+`npx agent-ready init --no-robots --no-sitemap` writes the first two for you.
+
 ## Setup
 
 ### Next.js (App Router)
@@ -54,6 +68,8 @@ export default withAgent(nextConfig, {
   siteUrl: "https://your-site.com",
   // How AI may use your content (https://contentsignals.org).
   contentSignals: { search: true, aiInput: true },
+  // Also generated: robots.txt (AI crawler rules), sitemap.xml (if you have none) and sitemap.md.
+  // Turn off with robots: false or sitemap: false.
 });
 ```
 
@@ -62,7 +78,7 @@ export default withAgent(nextConfig, {
 export { GET, POST, OPTIONS } from "agent-ready/next/route";
 ```
 
-For scripts and coding agents: `npx agent-ready init --yes --site-url https://your-site.com` runs without questions.
+For scripts and coding agents: `npx agent-ready init --yes --site-url https://your-site.com` runs without questions. Add `--no-robots` or `--no-sitemap` to skip those files.
 
 ### Express and other Node.js servers
 
@@ -94,7 +110,7 @@ agent-ready ships a skill that tells coding agents (Claude Code, Cursor, Codex a
 npx agent-ready skill   # writes .claude/skills/agent-ready/SKILL.md
 ```
 
-Then ask your agent to "make this site agent-ready". The skill is also in this repo at [`skills/agent-ready/SKILL.md`](skills/agent-ready/SKILL.md).
+Then ask your agent to "make this site agent-ready". The skill walks it through six steps: take a baseline with `check --report`, ask you only what it can't find out (production URL, private pages, AI training, keep your own robots.txt or not), run `init`, configure, fix what `check` reports file by file, and report the before and after score. It also lists the gotchas that break setups (auth proxies, localhost `siteUrl` in production, CDNs dropping `Vary`). The skill is in this repo at [`skills/agent-ready/SKILL.md`](skills/agent-ready/SKILL.md).
 
 ## Dual pages: HTML for people, markdown for agents
 
@@ -132,7 +148,7 @@ Only `siteUrl` is required.
 | `robots` | on, unless you have your own | `{ aiBots: "allow" \| "disallow" \| { GPTBot: "disallow" }, disallow: ["/private"] }` or `false`. |
 | `llmsTxt` | on, unless you have your own | `{ title, description, routes, fullLimit }` or `false`. The description defaults to your home page's. |
 | `mcp` | `/mcp`, unless you have that route | `{ path: "/agent/mcp" }` or `false`. |
-| `sitemap` | on, unless you have your own | Serves `/sitemap.xml` built by following links from your home page (up to 200 pages). `false` turns it off. |
+| `sitemap` | on | `/sitemap.xml` built by following links from your home page (up to 200 pages) when you have no sitemap, and `/sitemap.md`. `false` turns both off; `{ xml: false }` or `{ markdown: false }` turns off one. Your own sitemap.xml is always kept. |
 | `apiCatalog` | `true` | API catalog, OpenAPI and `Link: rel="api-catalog"`. |
 | `discovery` | `true` | Agent Skills index and ARD catalog. |
 | `linkHeader` | `true` | Discovery `Link` headers on HTML pages. |
@@ -231,6 +247,24 @@ Most agent-readiness projects either **scan** a site or **tell a coding agent** 
 | Setup | `npx agent-ready init` | API key + code | Install skill | Install skill, agent edits code | `npx` |
 
 The scanner and the codebase skills are good companions: use agent-readiness-cli for its 140+ extra checks, and agent-ready-skill to get your repo ready for coding agents. agent-ready is the part that makes the site itself pass.
+
+### Compared with other agent-readiness skills
+
+Most skills in this space are instructions: your coding agent reads them and writes llms.txt, robots.txt and the rest by hand, once. The agent-ready skill installs a library that serves those files and keeps them current, then uses `check` to prove the result.
+
+| Skill | What your agent does with it | Files stay current as pages change | Audit built in | Stacks |
+| --- | --- | --- | --- | --- |
+| **agent-ready** (this repo) | Runs `init`, configures, fixes what `check` lists, reports before/after | ✅ served by the library | ✅ local, what/why/where/how, report + diff | Next.js, Express/Node; audit for any site |
+| [agent-ready-geo](https://github.com/ilang-ai/agent-ready-geo) | Probes the live score, then writes every capability for your stack, up to OAuth, DNS-AID and WebMCP | ❌ written once | Python probe scripts | Any |
+| [agent-readiness-skill](https://github.com/n1khy/agent-readiness-skill) | Writes discovery, auth, bot-verification and commerce files from templates | ❌ | Shell checks | Any |
+| [is-ai-native](https://github.com/webmaxru/agent-ready-check) | Calls a scanner (113 checks) and turns findings into fix prompts | — (scan only) | ✅ hosted API, MCP or CLI | Any |
+| [super-geo-agent-readiness](https://github.com/fseixas/super-geo-agent-readiness) | Advises on GEO content and agent readiness | ❌ | Advisory | Any |
+| [claude-seo](https://github.com/AgriciDaniel/claude-seo) `seo-geo` | Audits content for AI Overviews and answer engines, part of a large SEO suite | ❌ | ✅ SEO-focused | Any |
+| [llms-txt-architect](https://github.com/alissonlinneker/llms-txt-architect-skill), [llms-txt](https://github.com/johnericforte/claude-skill-llms-txt) | Write and validate the llms.txt family | ❌ written once | llms.txt only | Any |
+| [react-seo-skills](https://github.com/daniel-amekpoagbe/react-seo-skills) | SEO metadata, JSON-LD, sitemap, robots, optional llms.txt | ❌ | SEO audit mode | Next.js, React |
+| [agent-ready-skill](https://github.com/RisorseArtificiali/agent-ready-skill) | Grades your **repository** for coding agents (AGENTS.md, tests, CI) | — | ✅ repo readiness | Any repo |
+
+They pair well. agent-ready doesn't write OAuth, A2A, Web Bot Auth or payment files: if your site really runs those services, agent-ready-geo or agent-readiness-skill cover them. For content and citation work, use an SEO/GEO skill. For your repo, agent-ready-skill.
 
 ## How it works
 

@@ -11,7 +11,7 @@ import { readVersion } from "./version.js";
 export const HELP = `agent-ready: make your site readable by AI agents
 
 Usage:
-  agent-ready init [--yes] [--site-url <url>] [--cwd <dir>] [--no-install] [--skill]
+  agent-ready init [--yes] [--site-url <url>] [--cwd <dir>] [--no-robots] [--no-sitemap] [--skill]
   agent-ready check <url> [--json] [--min <score>] [--report] [--cwd <dir>]
   agent-ready pages <url> [--dir agent] [--only /a,/b] [--force] [--check]
   agent-ready skill [--dir <dir>] [--print]
@@ -39,6 +39,8 @@ Options:
   --site-url <url>   init: public site URL (default: package.json homepage, else
                      the NEXT_PUBLIC_SITE_URL env var at build time)
   --no-install       init: don't install the package
+  --no-robots        init: don't generate robots.txt (keep yours, or serve none)
+  --no-sitemap       init: don't generate sitemap.xml or sitemap.md
   --skill            init: also write the coding-agent skill
   --json             check: print machine-readable JSON
   --min <score>      check: exit with code 1 if the score is below <score>
@@ -97,6 +99,8 @@ export async function main(argv: string[], deps: MainDeps = {}): Promise<number>
           cwd: { type: "string" },
           "site-url": { type: "string" },
           "no-install": { type: "boolean" },
+          "no-robots": { type: "boolean" },
+          "no-sitemap": { type: "boolean" },
           skill: { type: "boolean" },
           help: { type: "boolean", short: "h" },
         },
@@ -115,6 +119,8 @@ export async function main(argv: string[], deps: MainDeps = {}): Promise<number>
         siteUrl: values["site-url"],
         install: !values["no-install"] && !deps.noInstall,
         skill: values.skill,
+        robots: values["no-robots"] ? false : undefined,
+        sitemap: values["no-sitemap"] ? false : undefined,
       },
       io,
     );

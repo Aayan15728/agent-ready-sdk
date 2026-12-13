@@ -76,11 +76,13 @@ export interface AgentReadyOptions {
    */
   mcp?: boolean | { path?: string };
   /**
-   * Generate /sitemap.xml by crawling your pages' links when the project has no sitemap of its own
-   * (app/sitemap.ts, public/sitemap.xml). Default true. llms.txt, sitemap.md and the MCP server use the
-   * same list, so they work on sites without a sitemap too.
+   * Agent-friendly sitemaps. Default: both on.
+   * - `xml`: serve /sitemap.xml, built by following your pages' links, when the project has no sitemap of
+   *   its own (app/sitemap.ts, public/sitemap.xml). Your own sitemap is always kept.
+   * - `markdown`: serve /sitemap.md, every page grouped by section and linked to its markdown version.
+   * `false` turns both off. Either way llms.txt and the MCP server still find pages (sitemap, then links).
    */
-  sitemap?: boolean;
+  sitemap?: boolean | { xml?: boolean; markdown?: boolean };
   /** Name used in the generated skill and catalog. Defaults to the siteUrl host. */
   siteName?: string;
   /**
@@ -122,6 +124,8 @@ export interface ResolvedAgentReadyOptions {
   mcp: string | null;
   /** "generate": agent-ready serves /sitemap.xml; "own": the project does; "off": neither is assumed. */
   sitemap: "generate" | "own" | "off";
+  /** Serve /sitemap.md. */
+  sitemapMd: boolean;
   siteName: string;
   cacheTtl: number;
   preview: boolean | null;

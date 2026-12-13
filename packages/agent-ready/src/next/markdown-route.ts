@@ -155,7 +155,7 @@ export function notFound(request?: Request): Response {
   try {
     const config = readRuntimeConfig(request?.url ?? "http://localhost/");
     const site = config.siteUrl;
-    const where = [`- [Every page as markdown](${site}/sitemap.md)`];
+    const where = config.sitemapMd ? [`- [Every page as markdown](${site}/sitemap.md)`] : [];
     if (config.llmsTxt) where.push(`- [Site index](${site}/llms.txt)`);
     if (config.mcp) where.push(`- [MCP server](${site}${config.mcp}): search_pages, read_page`);
     hints = `\nFind pages here:\n\n${where.join("\n")}\n`;

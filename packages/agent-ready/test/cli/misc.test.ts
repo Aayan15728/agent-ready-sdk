@@ -169,6 +169,7 @@ describe("implementation skill", () => {
     const { createTestIo } = await import("./helpers.js");
     const io = createTestIo();
     expect(await main(["skill", "--print"], { io })).toBe(0);
-    expect(io.stdout).toContain("# Set up agent-ready");
+    expect(io.stdout).toContain("# Make a site agent-ready");
+    expect(io.stdout).toContain("## 1. Measure first");
   });
 });

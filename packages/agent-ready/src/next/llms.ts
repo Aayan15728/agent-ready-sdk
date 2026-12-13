@@ -82,7 +82,7 @@ function agentAccess(ctx: Ctx): string {
   const c = ctx.config;
   const site = c.siteUrl;
   const lines = ["", "## Agent access", ""];
-  if (c.markdown.suffix || c.markdown.negotiation) {
+  if (c.sitemapMd && (c.markdown.suffix || c.markdown.negotiation)) {
     const how = [c.markdown.suffix ? "add `.md` to any page URL" : "", c.markdown.negotiation ? "send `Accept: text/markdown`" : ""].filter(Boolean).join(" or ");
     lines.push(`- [Markdown sitemap](${site}/sitemap.md): every page as markdown (${how})`);
   }

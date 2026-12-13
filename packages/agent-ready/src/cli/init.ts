@@ -20,6 +20,10 @@ export interface InitOptions {
   install?: boolean;
   /** Also write the coding-agent skill to .claude/skills/agent-ready/SKILL.md. */
   skill?: boolean;
+  /** false: don't generate robots.txt (--no-robots). */
+  robots?: boolean;
+  /** false: don't generate sitemap.xml / sitemap.md (--no-sitemap). */
+  sitemap?: boolean;
 }
 
 export interface PlannedChange {
@@ -157,6 +161,7 @@ export function planInit(opts: InitOptions): InitPlan {
   // NEXT_PUBLIC_SITE_URL at build time.
   const homepage = typeof pkg.homepage === "string" && /^https?:\/\//.test(pkg.homepage) ? pkg.homepage : undefined;
   const siteUrl = opts.siteUrl ? normalizeSiteUrl(opts.siteUrl) : homepage ? normalizeSiteUrl(homepage) : undefined;
+  const gen = { robots: opts.robots, sitemap: opts.sitemap };
   const isTs = existsSync(join(root, "tsconfig.json"));
   const ext = isTs ? "ts" : "js";
 
@@ -220,15 +225,15 @@ export function planInit(opts: InitOptions): InitPlan {
   if (!configPath) {
     const kind = isTs ? "ts" : "mjs";
     const path = join(root, `next.config.${kind}`);
-    plan.changes.push({ path, rel: toRel(root, path), kind: "create", before: null, after: newNextConfig(kind, siteUrl) });
+    plan.changes.push({ path, rel: toRel(root, path), kind: "create", before: null, after: newNextConfig(kind, siteUrl, gen) });
   } else {
     const rel = toRel(root, configPath);
     const before = readText(configPath) ?? "";
-    const result = wrapNextConfig(before, { siteUrl, fileName: configPath });
+    const result = wrapNextConfig(before, { siteUrl, fileName: configPath, ...gen });
     if (result.status === "already") plan.done.push(`${rel} (already wrapped with withAgent)`);
     else if (result.status === "unsupported") {
       plan.warnings.push(`Could not update ${rel} automatically: ${result.reason}.`);
-      plan.manual.push(manualWrapInstructions(rel, siteUrl));
+      plan.manual.push(manualWrapInstructions(rel, siteUrl, gen));
     } else {
       plan.changes.push({ path: configPath, rel, kind: "modify", before, after: result.code });
     }

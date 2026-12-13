@@ -8,66 +8,63 @@ import { createColors, type CliIo } from "./io.js";
 
 export const SKILL_MD = `---
 name: agent-ready
-description: Make a Next.js or Node.js website readable by AI agents with the agent-ready SDK - markdown version of every page, llms.txt, robots.txt AI rules, Content Signals, Agent Skills, MCP server. Use when asked to make a site agent-ready, AI-friendly, LLM-readable, add llms.txt or markdown pages, or improve an agent-readiness score (Cloudflare isitagentready.com).
+description: Make a website readable by AI agents with the agent-ready SDK (Next.js App Router, Express or any Node.js server) and audit it - markdown version of every page (Accept text/markdown and .md URLs), generated llms.txt, robots.txt AI crawler rules, Content Signals, agent-friendly sitemap.xml and sitemap.md, Agent Skills index and a read-only MCP server. Use when asked to make a site agent-ready, AI-friendly or LLM-readable, add llms.txt, markdown for agents or AI crawler rules, audit a site for AI agents, or raise an agent-readiness score (Cloudflare isitagentready.com, Lighthouse agentic browsing). Not for keyword research or AI-search ranking advice.
 ---
 
-# Set up agent-ready
+# Make a site agent-ready
 
-agent-ready gives every page a markdown twin for agents, made from the same HTML people see, and generates
-llms.txt, llms-full.txt, robots.txt with AI crawler rules, Content Signals, sitemap.md, an Agent Skills index,
-an ARD catalog, an API catalog and a read-only MCP server. Defaults are chosen to pass agent-readiness scanners.
+agent-ready is a library, not a set of files to write: it serves every agent-facing file itself and keeps
+them in step with the site. Every page gets a markdown twin made from the same HTML people see, plus
+llms.txt, llms-full.txt, robots.txt with AI crawler rules, Content Signals, sitemap.xml (if the site has
+none) and sitemap.md, an Agent Skills index, ARD and API catalogs and a read-only MCP server. Its \`check\`
+command audits any URL and says what failed, why, where (which file in this project) and how to fix it.
 
-## Next.js (App Router)
+## 1. Measure first
 
-1. Run, from the app's root (the folder with package.json and next.config):
+If the site is live, take a baseline from the project folder so you can show a before and after:
 
-   \`\`\`bash
-   npx agent-ready@latest init --yes --site-url https://THEIR-DOMAIN
-   \`\`\`
+\`\`\`bash
+npx agent-ready@latest check https://THEIR-DOMAIN --report
+\`\`\`
 
-   It installs the package, wraps next.config with \`withAgent()\` and creates one file,
-   \`app/agent-ready/[[...path]]/route.ts\`. Use the real production URL; if you don't know it, omit
-   \`--site-url\` and the config reads \`NEXT_PUBLIC_SITE_URL\`.
-   If init says it could not edit next.config, wrap it by hand:
+This writes \`.agent-ready/report.md\`, \`scores.json\` and \`badge.svg\`. The next \`--report\` run compares with it.
 
-   \`\`\`ts
-   import { withAgent } from "agent-ready/next";
-   export default withAgent(nextConfig, { siteUrl: "https://THEIR-DOMAIN" });
-   \`\`\`
+## 2. Ask only what you can't find out
 
-   and create \`app/agent-ready/[[...path]]/route.ts\` (or \`src/app/...\`) containing exactly:
+Read package.json, next.config and the app folder first. Then ask the user, in one message, only for what
+is still unknown:
 
-   \`\`\`ts
-   export { GET, POST, OPTIONS } from "agent-ready/next/route";
-   \`\`\`
+- The production URL (check package.json \`homepage\`, env files and the README before asking).
+- Private pages that must never get a markdown version: dashboards, account, admin, checkout, anything
+  behind sign-in.
+- May AI models train on their content? (\`contentSignals.aiTrain\`: true, false, or leave unstated.)
+- If the project already has its own robots.txt or sitemap: keep theirs, or let agent-ready generate them?
+  agent-ready never overrides a robots.txt or sitemap the project already serves.
 
-2. Exclude private pages (dashboards, account, admin, checkout) so they never get a markdown version and the
-   MCP server never reads them: \`exclude: ["/dashboard/**", "/account/**"]\`. \`*\` is one path segment,
-   \`**\` any depth. \`/api/**\` and \`/_next/**\` are always excluded.
+## 3. Set it up
 
-3. If the project has \`app/robots.ts\` or \`public/robots.txt\`, agent-ready leaves robots.txt alone. For the
-   best score, delete it and move any extra rules into \`robots: { disallow: ["/private"] }\`.
-   Same for an existing \`app/llms.txt\` route or \`public/llms.txt\`: delete it to let agent-ready generate it.
+### Next.js (App Router)
 
-4. Ask the user before choosing \`contentSignals.aiTrain\` (whether AI may train on their content). The default
-   states only \`search=yes, ai-input=yes\`.
+\`\`\`bash
+npx agent-ready@latest init --yes --site-url https://THEIR-DOMAIN
+\`\`\`
 
-5. Verify (dev server running):
+It installs the package, wraps next.config with \`withAgent()\` and creates one file,
+\`app/agent-ready/[[...path]]/route.ts\` (or under \`src/app\`). Add \`--no-robots\` or \`--no-sitemap\` if the user
+doesn't want those generated. Without a known URL, omit \`--site-url\`: the config reads \`NEXT_PUBLIC_SITE_URL\`.
 
-   \`\`\`bash
-   npx agent-ready check http://localhost:3000
-   curl -H "Accept: text/markdown" http://localhost:3000/
-   \`\`\`
+If init can't edit next.config (a function config, say), wrap it by hand and create the route file:
 
-   Open http://localhost:3000/agent-ready/.preview to compare each page with its markdown.
+\`\`\`ts
+// next.config.ts
+import { withAgent } from "agent-ready/next";
+export default withAgent(nextConfig, { siteUrl: "https://THEIR-DOMAIN" });
 
-6. Fix what \`check\` reports. Run it from the project folder: every lost point lists What, Why, Where (the
-   file in this project) and How (a snippet), biggest gain first. \`--report\` writes the same audit to
-   \`.agent-ready/report.md\` (plus \`scores.json\` and \`badge.svg\`) and compares with the previous run, so
-   you can show the user the before and after. Items marked "auto-fix" are handled by \`npx agent-ready init\`;
-   JSON-LD, server rendering and real 404s are changes to the user's own pages.
+// app/agent-ready/[[...path]]/route.ts, exactly:
+export { GET, POST, OPTIONS } from "agent-ready/next/route";
+\`\`\`
 
-## Express / Node.js
+### Express / any Node.js server
 
 \`\`\`bash
 npm install agent-ready
@@ -78,44 +75,83 @@ import { agentReady } from "agent-ready/node";
 app.use(agentReady({ siteUrl: "https://THEIR-DOMAIN", exclude: ["/admin/**"] }));
 \`\`\`
 
-Register it before the routes that render HTML pages and before static file middleware.
-For plain \`http\`: \`const mw = agentReady({...}); createServer((req, res) => mw(req, res, () => handler(req, res)))\`.
+Register it before the routes that render HTML and before static file middleware. Plain \`http\`:
+\`const mw = agentReady({...}); createServer((req, res) => mw(req, res, () => handler(req, res)))\`.
 
-## Options (all optional except siteUrl)
+### Other stacks (Astro, Vite SPA, static hosting, PHP...)
+
+The SDK doesn't run there. Still run \`npx agent-ready check <url>\`: its Why/How for each check is
+stack-neutral, and you implement the files by hand. If a Node server (Express) serves the built site, use
+the Node adapter.
+
+## 4. Configure
+
+Apply the answers from step 2. Only \`siteUrl\` is required.
 
 | Option | Default | Notes |
 | --- | --- | --- |
 | \`siteUrl\` | required | Public origin, used for canonical links and generated files. |
-| \`siteName\` | host | Title of llms.txt and the generated skill. |
-| \`exclude\` | \`[]\` | Globs that never get markdown. |
-| \`markdown\` | \`{ negotiation: true, suffix: true }\` | \`dir: "agent"\` serves hand-written \`agent/<path>.md\` files instead. |
-| \`contentSignals\` | \`{ search: true, aiInput: true }\` | \`false\` to send none. |
-| \`robots\` | on unless the project has its own | \`{ aiBots: "allow" \\| "disallow" \\| { GPTBot: "disallow" }, disallow: [] }\` |
+| \`siteName\` | host | Title of llms.txt, the skill and the MCP server. |
+| \`exclude\` | \`[]\` | Globs that never get markdown or MCP access. \`*\` one segment, \`**\` any depth. \`/api/**\`, \`/_next/**\` always excluded. |
+| \`contentSignals\` | \`{ search: true, aiInput: true }\` | Add \`aiTrain\` only with the user's answer. \`false\` sends none. |
+| \`robots\` | on unless the project has its own | \`{ aiBots: "allow" \\| "disallow" \\| { GPTBot: "disallow" }, disallow: ["/private"] }\`, or \`false\`. |
+| \`sitemap\` | on | \`false\`, or \`{ xml: false }\` / \`{ markdown: false }\` for one of them. A project's own sitemap.xml is always kept. |
 | \`llmsTxt\` | on unless the project has its own | \`{ title, description, routes, fullLimit }\` or \`false\`. |
-| \`mcp\` | \`/mcp\` unless the project has an /mcp route | Read-only tools: list_pages, search_pages, read_page. \`false\` to turn off. |
-| \`apiCatalog\` | \`true\` | RFC 9727 catalog + OpenAPI of the markdown endpoints. |
-| \`discovery\` | \`true\` | Agent Skills index and ARD catalog. |
-| \`preview\` | dev only | \`/agent-ready/.preview\`. |
+| \`mcp\` | \`/mcp\` unless that route exists | \`{ path }\` or \`false\`. Tools: list_pages, search_pages, read_page. |
+| \`markdown\` | \`{ negotiation: true, suffix: true }\` | \`dir: "agent"\` serves hand-written \`agent/<path>.md\` files instead. |
+| \`apiCatalog\`, \`discovery\`, \`linkHeader\` | \`true\` | API catalog + OpenAPI; Agent Skills + ARD; \`Link\` headers. |
 | \`cacheTtl\` | \`60\` | Seconds converted markdown stays in memory. |
 
-## Hand-written markdown (dual pages)
+## 5. Verify and fix
 
-For pages where the converted markdown is not good enough (pricing, docs landing pages):
+With the dev server (or \`next start\`) running, from the project folder:
+
+\`\`\`bash
+npx agent-ready check http://localhost:3000 --report
+curl -H "Accept: text/markdown" http://localhost:3000/
+\`\`\`
+
+Every lost point lists What, Why, Where (a file in this project) and How (a snippet), biggest gain first.
+Fix them in that order. Items marked auto-fix are handled by \`init\`; JSON-LD, server rendering and real 404s
+are changes to the user's own pages. Open http://localhost:3000/agent-ready/.preview (development) to compare
+each page with its markdown.
+
+For pages whose converted markdown isn't good enough (pricing, docs landing pages), hand-write it:
 
 \`\`\`bash
 npx agent-ready pages http://localhost:3000 --only /pricing   # writes agent/pricing.md
 \`\`\`
 
-Set \`markdown: { dir: "agent" }\`, edit the file, keep the facts identical to the HTML page, and add
+Set \`markdown: { dir: "agent" }\`, keep the facts identical to the HTML page, and add
 \`npx agent-ready pages <url> --check\` to CI: it fails when the HTML page changes after the export.
+
+## 6. Report back
+
+Tell the user: the score before and after (from \`.agent-ready/report.md\`), the files you changed, what is
+now served (\`/llms.txt\`, \`/sitemap.md\`, \`/mcp\`...), what's left that needs their decision, and how to turn
+any part off. Suggest \`npx agent-ready check <url> --min 80\` in CI.
+
+## Gotchas
+
+- Auth in \`proxy.ts\`/\`middleware.ts\` that redirects every path also redirects agent-ready's internal page
+  fetch: those pages convert to the sign-in page. Exclude them, or let the proxy skip public pages.
+- A localhost \`siteUrl\` in production puts localhost links in llms.txt and robots.txt. Set
+  \`NEXT_PUBLIC_SITE_URL\` in the hosting provider's environment.
+- Preview deployments behind password or deployment protection fail every check: audit the public URL.
+- A CDN that drops \`Vary: Accept\` can serve markdown to browsers. Keep the header, or bypass the cache for
+  \`Accept: text/markdown\`.
+- Pages that render their text only in the browser give empty markdown. Render on the server, or hand-write.
+- With \`basePath\`, generated files live under it (\`/docs/robots.txt\`); the domain root must serve its own.
+- The text-to-HTML ratio check of some scanners fails on short Next.js pages (inline hydration data). That's
+  page content, not setup: more text on the page fixes it.
 
 ## Rules
 
 - Never serve agents different facts than people get. Markdown is converted from the same HTML.
-- Don't use \`serveMarkdownToBots\` unless the user asks: user-agent switching can look like cloaking.
-- Pages that render their text only in the browser produce empty markdown. Render on the server, or hand-write
-  the markdown with \`markdown.dir\`.
-- Don't add OAuth, A2A or Web Bot Auth files to raise a score unless the site really runs those services.
+- Don't turn on \`serveMarkdownToBots\` unless the user asks: switching on user agent can look like cloaking.
+- Don't delete or replace the user's robots.txt, sitemap or llms.txt without asking.
+- Don't publish OAuth, A2A, Web Bot Auth, WebMCP or payment files (real or "coming soon") to raise a score
+  unless the site really runs those services and the user asks.
 `;
 
 export async function writeSkill(cwd: string, dir = ".claude/skills/agent-ready"): Promise<string> {

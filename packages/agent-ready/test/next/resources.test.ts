@@ -164,6 +164,52 @@ describe("hand-written markdown overrides", () => {
   });
 });
 
+describe("robots.txt and sitemaps are optional", () => {
+  const rewrites = (cfg: ReturnType<typeof resolveOptions>) => buildRewrites(cfg).map((r) => r.source);
+
+  it("are all on by default", () => {
+    const cfg = resolveOptions({ siteUrl: SITE });
+    expect(cfg.robots).not.toBeNull();
+    expect(cfg.sitemap).toBe("generate");
+    expect(cfg.sitemapMd).toBe(true);
+    expect(rewrites(cfg)).toEqual(expect.arrayContaining(["/robots.txt", "/sitemap.xml", "/sitemap.md"]));
+  });
+
+  it("robots: false and sitemap: false turn every generated file off, and nothing links to them", () => {
+    const cfg = resolveOptions({ siteUrl: SITE, robots: false, sitemap: false });
+    expect(cfg.robots).toBeNull();
+    expect(cfg.sitemap).toBe("off");
+    expect(cfg.sitemapMd).toBe(false);
+    for (const path of ["/robots.txt", "/sitemap.xml", "/sitemap.md"]) expect(rewrites(cfg)).not.toContain(path);
+    const everything = JSON.stringify([buildSkillMd(cfg), buildArdCatalog(cfg), buildApiCatalog(cfg)]);
+    expect(everything).not.toContain("sitemap.md");
+  });
+
+  it("keeps the project's own sitemap.xml even with sitemap: false", () => {
+    const cfg = resolveOptions({ siteUrl: SITE, sitemap: false }, { sitemap: true });
+    expect(cfg.sitemap).toBe("own");
+    expect(buildRobotsTxt(resolveOptions({ siteUrl: SITE, sitemap: false }, { sitemap: true }))).toContain(`Sitemap: ${SITE}/sitemap.xml`);
+  });
+
+  it("each sitemap can be turned off on its own", () => {
+    const noXml = resolveOptions({ siteUrl: SITE, sitemap: { xml: false } });
+    expect([noXml.sitemap, noXml.sitemapMd]).toEqual(["off", true]);
+    expect(rewrites(noXml)).not.toContain("/sitemap.xml");
+    expect(rewrites(noXml)).toContain("/sitemap.md");
+    expect(buildRobotsTxt(noXml)).not.toContain("Sitemap:");
+
+    const noMd = resolveOptions({ siteUrl: SITE, sitemap: { markdown: false } });
+    expect([noMd.sitemap, noMd.sitemapMd]).toEqual(["generate", false]);
+    expect(rewrites(noMd)).not.toContain("/sitemap.md");
+    expect(buildRobotsTxt(noMd)).toContain(`Sitemap: ${SITE}/sitemap.xml`);
+    expect(buildRobotsTxt(noMd)).not.toContain("sitemap.md");
+  });
+
+  it("rejects a bad sitemap value", () => {
+    expect(() => resolveOptions({ siteUrl: SITE, sitemap: "yes" as never })).toThrow(/sitemap must be/);
+  });
+});
+
 describe("internal route markers", () => {
   it("serves generated resources at /agent-ready/.resource/<kind> and 404s unknown kinds", async () => {
     const { GET } = await import("../../src/next/markdown-route.js");
