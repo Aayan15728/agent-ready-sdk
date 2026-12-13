@@ -1,5 +1,5 @@
 import { matchesAny } from "../core/index.js";
-import { INTERNAL_ROUTE, type AgentReadyOptions, type AiBotStance, type ResolvedAgentReadyOptions } from "./types.js";
+import { INTERNAL_ROUTE, type AgentReadyOptions, type AiBotStance, type ProjectFiles, type ResolvedAgentReadyOptions } from "./types.js";
 
 /** Paths that never get a markdown version, whatever the user configures. */
 export const DEFAULT_EXCLUDE: readonly string[] = ["/api/**", `${INTERNAL_ROUTE}/**`, "/_next/**"];
@@ -10,7 +10,9 @@ export const DEFAULT_EXCLUDE: readonly string[] = ["/api/**", `${INTERNAL_ROUTE}
  */
 export const BASE_PATH_ENV = "AGENT_READY_BASE_PATH";
 
-export function resolveOptions(options: AgentReadyOptions): ResolvedAgentReadyOptions {
+let warnedLocal = false;
+
+export function resolveOptions(options: AgentReadyOptions, project: ProjectFiles = {}): ResolvedAgentReadyOptions {
   if (!options || typeof options.siteUrl !== "string" || options.siteUrl.trim() === "") {
     throw new Error("agent-ready: withAgent(nextConfig, { siteUrl }) requires an absolute siteUrl.");
   }
@@ -24,31 +26,59 @@ export function resolveOptions(options: AgentReadyOptions): ResolvedAgentReadyOp
     throw new Error(`agent-ready: siteUrl must use http or https, got "${options.siteUrl}".`);
   }
   const siteUrl = stripTrailingSlash(`${parsed.origin}${parsed.pathname}`);
-  const exclude = dedupe([...DEFAULT_EXCLUDE, ...(options.exclude ?? [])].map(normalizeGlob).filter(Boolean));
+  if (process.env.NODE_ENV === "production" && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(parsed.hostname) && !warnedLocal) {
+    warnedLocal = true;
+    console.warn(
+      `agent-ready: siteUrl is ${siteUrl} in a production build. Canonical links, llms.txt, robots.txt and the MCP card will point there. Set NEXT_PUBLIC_SITE_URL (or siteUrl) to your public URL.`,
+    );
+  }
+  const exclude = dedupe(
+    [...DEFAULT_EXCLUDE, ...(options.exclude ?? []), ...(project.publicMarkdown ?? [])].map(normalizeGlob).filter(Boolean),
+  );
   return normalizeResolved({
     ...options,
     siteUrl,
     exclude,
     serveMarkdownToBots: dedupe((options.serveMarkdownToBots ?? []).map((s) => s.trim()).filter(Boolean)),
-  });
+  }, project);
 }
 
 /** Fills defaults for everything but siteUrl/exclude (already normalized by the caller). */
-function normalizeResolved(o: AgentReadyOptions & { siteUrl: string; exclude: string[] }): ResolvedAgentReadyOptions {
+function normalizeResolved(o: AgentReadyOptions & { siteUrl: string; exclude: string[] }, project: ProjectFiles = {}): ResolvedAgentReadyOptions {
   const md = o.markdown ?? {};
   const dir = typeof md.dir === "string" && md.dir.trim() ? md.dir.trim().replace(/^\.\/+/, "").replace(/\/+$/, "") : null;
   if (dir !== null && (dir.startsWith("/") || dir.split("/").includes(".."))) {
     throw new Error(`agent-ready: markdown.dir must be a relative folder inside the project, got "${md.dir}".`);
   }
   let robots: ResolvedAgentReadyOptions["robots"] = null;
-  if (o.robots) {
-    const ai = o.robots.aiBots ?? "allow";
+  const robotsOn = o.robots === undefined ? !project.robots : o.robots !== false;
+  if (robotsOn) {
+    const r = typeof o.robots === "object" && o.robots ? o.robots : {};
+    const ai = r.aiBots ?? "allow";
     robots = {
       aiBots: typeof ai === "string" ? stance(ai) : Object.fromEntries(Object.entries(ai).map(([k, v]) => [k, stance(v)])),
-      disallow: dedupe((o.robots.disallow ?? []).map(normalizeGlob).filter(Boolean)),
+      disallow: dedupe((r.disallow ?? []).map(normalizeGlob).filter(Boolean)),
     };
   }
-  const cs = o.contentSignals;
+  const cs = o.contentSignals === undefined ? { search: true, aiInput: true } : o.contentSignals || null;
+  const siteName = (o.siteName ?? "").trim() || new URL(o.siteUrl).host;
+  const llmsOpt = o.llmsTxt;
+  const llmsOn = llmsOpt !== false;
+  const generateLlms = llmsOn && (typeof llmsOpt === "object" || llmsOpt === true || !project.llmsTxt);
+  const lo = typeof llmsOpt === "object" && llmsOpt ? llmsOpt : {};
+  const llms = generateLlms
+    ? {
+        title: (lo.title ?? "").trim() || siteName,
+        description: (lo.description ?? "").trim() || null,
+        routes: Array.isArray(lo.routes) && lo.routes.length ? [...lo.routes] : null,
+        fullLimit: typeof lo.fullLimit === "number" && lo.fullLimit >= 0 ? Math.floor(lo.fullLimit) : 50,
+      }
+    : null;
+  const mcpOn = o.mcp === undefined ? !project.mcp : o.mcp !== false;
+  const mcpPath = mcpOn ? normalizeGlob((typeof o.mcp === "object" && o.mcp?.path) || "/mcp") : null;
+  if (mcpPath !== null && (mcpPath === "/" || /[*?:()]/.test(mcpPath))) {
+    throw new Error(`agent-ready: mcp.path must be a plain path like "/mcp", got "${mcpPath}".`);
+  }
   return {
     siteUrl: o.siteUrl,
     exclude: o.exclude,
@@ -58,11 +88,14 @@ function normalizeResolved(o: AgentReadyOptions & { siteUrl: string; exclude: st
     contentSignals: cs && (cs.search !== undefined || cs.aiInput !== undefined || cs.aiTrain !== undefined) ? { ...cs } : null,
     robots,
     discovery: o.discovery ?? true,
-    apiCatalog: o.apiCatalog ?? false,
-    llmsTxt: o.llmsTxt ?? true,
-    siteName: (o.siteName ?? "").trim() || new URL(o.siteUrl).host,
+    apiCatalog: o.apiCatalog ?? true,
+    llmsTxt: llmsOn,
+    llms,
+    mcp: mcpPath,
+    siteName,
     cacheTtl: typeof o.cacheTtl === "number" && Number.isFinite(o.cacheTtl) && o.cacheTtl >= 0 ? Math.floor(o.cacheTtl) : 60,
     preview: typeof o.preview === "boolean" ? o.preview : null,
+    internalOrigin: typeof o.internalOrigin === "string" && o.internalOrigin.trim() ? new URL(o.internalOrigin.trim()).origin : null,
   };
 }
 

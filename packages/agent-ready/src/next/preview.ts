@@ -3,6 +3,7 @@
  * On in development, off in production unless `preview: true`. Read-only; everything it shows is public.
  */
 import { context, resolvePaths } from "./llms.js";
+import { isExcluded } from "./config.js";
 import { mapLimit } from "./http.js";
 import type { ResolvedAgentReadyOptions } from "./types.js";
 
@@ -58,7 +59,13 @@ export async function servePreview(request: Request, config: ResolvedAgentReadyO
   const base = `${ctx.basePath}/agent-ready/.preview`;
   let body: string;
 
-  if (selected && /^\/[^\s]*$/.test(selected) && !selected.includes("..")) {
+  // Only plain page paths: no "//host", no query (which could nest the preview), no internal or excluded pages.
+  const safe =
+    selected !== null &&
+    /^\/(?!\/)[^\s?#\\]*$/.test(selected) &&
+    !selected.split("/").includes("..") &&
+    !isExcluded(selected.replace(/\/+$/, "") || "/", config.exclude);
+  if (selected && safe) {
     const row = await inspect(ctx.origin, ctx.basePath, selected);
     const mdUrl = config.markdown.suffix ? `${ctx.basePath}${selected === "/" ? "/index" : selected}.md` : `${ctx.basePath}${selected}`;
     body = `

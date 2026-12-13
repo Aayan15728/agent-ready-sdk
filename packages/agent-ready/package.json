@@ -1,7 +1,7 @@
 {
   "name": "agent-ready",
   "version": "0.1.0",
-  "description": "Make any Next.js site readable by AI agents: markdown for every page, llms.txt, and a readiness check.",
+  "description": "Make your website readable by AI agents: markdown for every page, llms.txt, robots.txt AI rules, Content Signals and a read-only MCP server. Next.js and Node.js.",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
@@ -28,6 +28,16 @@
       "types": "./dist/next/markdown-route.d.ts",
       "import": "./dist/next/markdown-route.js",
       "require": "./dist/next/markdown-route.cjs"
+    },
+    "./next/route": {
+      "types": "./dist/next/route.d.ts",
+      "import": "./dist/next/route.js",
+      "require": "./dist/next/route.cjs"
+    },
+    "./node": {
+      "types": "./dist/node/index.d.ts",
+      "import": "./dist/node/index.js",
+      "require": "./dist/node/index.cjs"
     }
   },
   "scripts": {
@@ -65,16 +75,20 @@
     "turndown-plugin-gfm": "^1.0.2"
   },
   "keywords": [
-    "nextjs",
-    "ai-agents",
-    "markdown",
-    "llms.txt",
-    "agent-ready",
     "aeo",
-    "geo",
-    "robots.txt",
+    "agent-ready",
+    "agent-skills",
+    "ai-agents",
     "content-signals",
-    "agent-skills"
+    "express",
+    "geo",
+    "llms.txt",
+    "markdown",
+    "mcp",
+    "model-context-protocol",
+    "nextjs",
+    "nodejs",
+    "robots.txt"
   ],
   "engines": {
     "node": ">=20"

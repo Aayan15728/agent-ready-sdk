@@ -12,6 +12,31 @@ export interface FetchedPage {
 }
 
 const MAX_REDIRECTS = 5;
+/** Pages above this size are not converted (protects memory and the event loop). */
+export const MAX_PAGE_BYTES = 5 * 1024 * 1024;
+
+async function readCapped(res: Response): Promise<string | null> {
+  const declared = Number(res.headers.get("content-length") ?? 0);
+  if (declared > MAX_PAGE_BYTES) {
+    await res.body?.cancel().catch(() => undefined);
+    return null;
+  }
+  if (!res.body) return "";
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_PAGE_BYTES) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(value);
+  }
+  return new TextDecoder().decode(Buffer.concat(chunks));
+}
 
 /**
  * Fetches `url` (which must be on `origin`) with the internal loop-prevention header. Redirects are
@@ -23,6 +48,7 @@ export async function fetchSameOrigin(
   origin: string,
   accept: string,
   timeoutMs = FETCH_TIMEOUT_MS,
+  extraHeaders: Record<string, string> = {},
 ): Promise<FetchedPage | null> {
   if (url.origin !== origin) return null;
   const controller = new AbortController();
@@ -32,7 +58,7 @@ export async function fetchSameOrigin(
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
       const res = await fetch(current, {
         method: "GET",
-        headers: { accept, [INTERNAL_HEADER]: "1", "user-agent": "agent-ready" },
+        headers: { ...extraHeaders, accept, [INTERNAL_HEADER]: "1", "user-agent": "agent-ready" },
         redirect: "manual",
         cache: "no-store",
         signal: controller.signal,
@@ -40,16 +66,17 @@ export async function fetchSameOrigin(
       if (res.status >= 300 && res.status < 400) {
         const location = res.headers.get("location");
         await res.body?.cancel().catch(() => undefined);
-        if (!location) return null;
-        const next = new URL(location, current);
-        if (next.origin !== origin) return null;
+        const next = location ? new URL(location, current) : null;
+        // A redirect off the site (a login page, another domain): the page is not public here.
+        if (!next || next.origin !== origin) return { status: res.status, contentType: "", body: "", cacheControl: null, isHtml: false };
         current = next;
         continue;
       }
       // An opaque redirect (some fetch implementations with redirect: "manual") cannot be inspected.
       if (res.type === "opaqueredirect" || res.status === 0) return null;
       const contentType = res.headers.get("content-type") ?? "";
-      const body = await res.text();
+      const body = await readCapped(res);
+      if (body === null) return null;
       return {
         status: res.status,
         contentType,

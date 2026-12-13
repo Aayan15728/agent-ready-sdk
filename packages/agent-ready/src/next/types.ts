@@ -26,19 +26,23 @@ export interface AgentReadyOptions {
   };
   /**
    * Content Signals (https://contentsignals.org): your choice for how AI may use your content.
-   * Sent as a `Content-Signal` response header and, with `robots`, as a robots.txt directive.
+   * Sent as a `Content-Signal` response header and as a robots.txt directive.
+   * Default `{ search: true, aiInput: true }` (ai-train is left unstated until you choose). `false` sends none.
    */
-  contentSignals?: { search?: boolean; aiInput?: boolean; aiTrain?: boolean };
+  contentSignals?: false | { search?: boolean; aiInput?: boolean; aiTrain?: boolean };
   /**
    * Serve /robots.txt with explicit rules for AI crawlers and the Content-Signal directive.
-   * When set, this replaces app/robots.ts (remove it). Off by default.
+   * Default: on, unless the project has its own robots file (app/robots.ts or public/robots.txt).
+   * `false` turns it off; `true` forces it on.
    */
-  robots?: {
-    /** Stance for known AI crawlers and agents: one value for all, or per bot name. Default "allow". */
-    aiBots?: "allow" | "disallow" | Record<string, "allow" | "disallow">;
-    /** Paths disallowed for every user agent, e.g. ["/dashboard"]. */
-    disallow?: string[];
-  };
+  robots?:
+    | boolean
+    | {
+        /** Stance for known AI crawlers and agents: one value for all, or per bot name. Default "allow". */
+        aiBots?: "allow" | "disallow" | Record<string, "allow" | "disallow">;
+        /** Paths disallowed for every user agent, e.g. ["/dashboard"]. */
+        disallow?: string[];
+      };
   /**
    * Agent discovery files served from /.well-known: an Agent Skills index with a generated skill that
    * explains how to read this site, and an ARD catalog of the site's agent resources. Default true.
@@ -46,11 +50,31 @@ export interface AgentReadyOptions {
   discovery?: boolean;
   /**
    * Publish an RFC 9727 API catalog at /.well-known/api-catalog (+ an OpenAPI description of the
-   * read-only markdown endpoints, and a `Link: rel="api-catalog"` header). Off by default.
+   * read-only markdown endpoints, and a `Link: rel="api-catalog"` header). Default true.
    */
   apiCatalog?: boolean;
-  /** You serve /llms.txt (as `agent-ready init` sets up): adds `Link: </llms.txt>; rel="describedby"`. Default true. */
-  llmsTxt?: boolean;
+  /**
+   * /llms.txt and /llms-full.txt, generated from your sitemap. Default: on, unless the project already has
+   * its own (app/llms.txt or public/llms.txt), which is then linked instead. `false` turns both off.
+   */
+  llmsTxt?:
+    | boolean
+    | {
+        /** H1 of llms.txt. Defaults to siteName. */
+        title?: string;
+        /** One-line summary. Defaults to the home page's meta description. */
+        description?: string;
+        /** Pages to list ("/pricing" or absolute URLs). Defaults to the URLs in /sitemap.xml. */
+        routes?: string[];
+        /** Maximum pages inlined in llms-full.txt. Default 50. */
+        fullLimit?: number;
+      };
+  /**
+   * A read-only MCP server (Streamable HTTP) so agents can list, search and read your pages as tools,
+   * plus its server card at /.well-known/mcp/server-card.json. Default: on at "/mcp", unless the project
+   * already has an /mcp route. `false` turns it off.
+   */
+  mcp?: boolean | { path?: string };
   /** Name used in the generated skill and catalog. Defaults to the siteUrl host. */
   siteName?: string;
   /**
@@ -58,6 +82,12 @@ export interface AgentReadyOptions {
    * page fetch and conversion. 0 turns it off. Default 60. (CDN caching uses s-maxage on top of this.)
    */
   cacheTtl?: number;
+  /**
+   * Where the server fetches its own HTML pages from. Default: the request's origin, with https on
+   * localhost turned into http (TLS proxies in front of `next start`). Also settable with the
+   * AGENT_READY_INTERNAL_ORIGIN env var, e.g. "http://127.0.0.1:3000".
+   */
+  internalOrigin?: string;
   /**
    * The preview page at /agent-ready/.preview: every page's HTML and markdown side by side.
    * Default: on in development, off in production.
@@ -78,10 +108,16 @@ export interface ResolvedAgentReadyOptions {
   robots: { aiBots: AiBotStance | Record<string, AiBotStance>; disallow: string[] } | null;
   discovery: boolean;
   apiCatalog: boolean;
+  /** /llms.txt exists (ours or the project's): advertised in Link headers and discovery files. */
   llmsTxt: boolean;
+  /** Settings when agent-ready generates llms.txt itself; null when the project serves its own or it is off. */
+  llms: { title: string; description: string | null; routes: string[] | null; fullLimit: number } | null;
+  /** Path of the read-only MCP endpoint, or null when off. */
+  mcp: string | null;
   siteName: string;
   cacheTtl: number;
   preview: boolean | null;
+  internalOrigin: string | null;
 }
 
 /** Internal route the rewrites point to. App Router folder: app/agent-ready/[[...path]]/route.ts
@@ -100,3 +136,14 @@ export const CONFIG_ENV = "AGENT_READY_CONFIG";
  */
 export const RESOURCE_SEGMENT = ".resource";
 export const SUFFIX_SEGMENT = ".md";
+/** `/agent-ready/.mcp`: the MCP endpoint. */
+export const MCP_SEGMENT = ".mcp";
+
+/** What the project already provides, so defaults never shadow its own files (found by withAgent). */
+export interface ProjectFiles {
+  robots?: boolean;
+  llmsTxt?: boolean;
+  mcp?: boolean;
+  /** Page paths of markdown files in public/ ("/readme" for public/readme.md). */
+  publicMarkdown?: string[];
+}

@@ -28,10 +28,12 @@ describe("withAgent: options and env", () => {
       linkHeader: true,
       markdown: { negotiation: true, suffix: true, dir: null },
       discovery: true,
-      apiCatalog: false,
+      apiCatalog: true,
       llmsTxt: true,
-      robots: null,
-      contentSignals: null,
+      llms: { title: "example.com", description: null, routes: null, fullLimit: 50 },
+      mcp: "/mcp",
+      robots: { aiBots: "allow", disallow: [] },
+      contentSignals: { search: true, aiInput: true },
     });
     expect(process.env[CONFIG_ENV]).toBe(cfg.env![CONFIG_ENV]);
   });
@@ -158,9 +160,12 @@ describe("rewrites as evaluated by Next's own router", () => {
     );
     expect(applyBeforeFiles(routes, "/blog/hello", { accept: "text/html,*/*" }).rewritten).toBe(false);
     expect(applyBeforeFiles(routes, "/blog/hello").rewritten).toBe(false);
-    for (const file of ["/robots.txt", "/sitemap.xml", "/llms.txt", "/favicon.ico", "/img/logo.png"]) {
+    for (const file of ["/sitemap.xml", "/favicon.ico", "/img/logo.png"]) {
       expect(applyBeforeFiles(routes, file, MD).rewritten).toBe(false);
     }
+    // Generated files go to their resource, never to page conversion.
+    expect(applyBeforeFiles(routes, "/llms.txt", MD).pathname).toBe("/agent-ready/.resource/llms");
+    expect(applyBeforeFiles(routes, "/robots.txt", MD).pathname).toBe("/agent-ready/.resource/robots");
   });
 
   it("never rewrites built-in excluded paths (/api, /_next, /agent-ready) or user excludes", async () => {
@@ -205,7 +210,7 @@ describe("rewrites as evaluated by Next's own router", () => {
     expect(applyBeforeFiles(routes, "/docs", ua("BotXv2 (x)")).rewritten).toBe(false);
     expect(applyBeforeFiles(routes, "/docs", ua("Mozilla/5.0 Chrome")).rewritten).toBe(false);
     expect(applyBeforeFiles(routes, "/docs", { "user-agent": "GPTBot", rsc: "1" }).rewritten).toBe(false);
-    expect(applyBeforeFiles(routes, "/robots.txt", ua("GPTBot")).rewritten).toBe(false);
+    expect(applyBeforeFiles(routes, "/robots.txt", ua("GPTBot")).pathname).toBe("/agent-ready/.resource/robots");
     const none = await loadRoutes(withAgent({}, { siteUrl: SITE }) as any);
     expect(applyBeforeFiles(none, "/docs", ua("GPTBot")).rewritten).toBe(false);
   });
@@ -221,12 +226,16 @@ describe("rewrites as evaluated by Next's own router", () => {
     const routes = await loadRoutes(withAgent({ basePath: "/docs" }, { siteUrl: SITE }) as any);
     expect(applyBeforeFiles(routes, "/docs/intro.md").pathname).toBe("/docs/agent-ready/.md/intro");
     expect(applyBeforeFiles(routes, "/docs/intro", MD).pathname).toBe("/docs/agent-ready/intro");
-    expect(applyHeaders(routes, "/docs/intro").Link).toBe('</docs/intro.md>; rel="alternate"; type="text/markdown", </docs/llms.txt>; rel="describedby"; type="text/plain"');
+    expect(applyHeaders(routes, "/docs/intro").Link).toBe('</docs/intro.md>; rel="alternate"; type="text/markdown", </docs/llms.txt>; rel="describedby"; type="text/plain", </docs/.well-known/api-catalog>; rel="api-catalog"');
+    expect(applyBeforeFiles(routes, "/docs/llms.txt").pathname).toBe("/docs/agent-ready/.resource/llms");
+    expect(applyBeforeFiles(routes, "/docs/mcp").pathname).toBe("/docs/agent-ready/.mcp");
+    expect(applyBeforeFiles(routes, "/docs/intro", { accept: "Text/Markdown" }).pathname).toBe("/docs/agent-ready/intro");
   });
 });
 
 describe("Link headers", () => {
-  const LINK = (href: string) => `<${href}>; rel="alternate"; type="text/markdown", </llms.txt>; rel="describedby"; type="text/plain"`;
+  const LINK = (href: string) =>
+    `<${href}>; rel="alternate"; type="text/markdown", </llms.txt>; rel="describedby"; type="text/plain", </.well-known/api-catalog>; rel="api-catalog"`;
 
   it("adds rel=alternate for HTML pages only", async () => {
     const routes = await loadRoutes(withAgent({}, { siteUrl: SITE, exclude: ["/dashboard/**"] }) as any);
@@ -239,7 +248,7 @@ describe("Link headers", () => {
   });
 
   it("is disabled with linkHeader: false", async () => {
-    const cfg = withAgent({}, { siteUrl: SITE, linkHeader: false });
+    const cfg = withAgent({}, { siteUrl: SITE, linkHeader: false, contentSignals: false });
     expect(cfg.headers).toBeUndefined();
   });
 
@@ -254,10 +263,10 @@ describe("Link headers", () => {
       { siteUrl: SITE },
     );
     const routes = await loadRoutes(cfg as any);
-    expect(applyHeaders(routes, "/blog")).toEqual({ "X-Frame-Options": "DENY", Link: LINK("/blog.md") });
+    expect(applyHeaders(routes, "/blog")).toEqual({ "X-Frame-Options": "DENY", Link: LINK("/blog.md"), "Content-Signal": "search=yes, ai-input=yes" });
     expect(applyHeaders(routes, "/special").Link).toBe("<https://cdn.example.com>; rel=preconnect");
 
-    const off = withAgent({ headers: async () => [{ source: "/a", headers: [{ key: "X", value: "1" }] }] }, { siteUrl: SITE, linkHeader: false });
+    const off = withAgent({ headers: async () => [{ source: "/a", headers: [{ key: "X", value: "1" }] }] }, { siteUrl: SITE, linkHeader: false, contentSignals: false });
     expect(await off.headers!()).toEqual([{ source: "/a", headers: [{ key: "X", value: "1" }] }]);
   });
 });

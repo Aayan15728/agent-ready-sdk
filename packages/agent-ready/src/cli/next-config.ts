@@ -24,11 +24,18 @@ const IMPORT_CJS = `const { withAgent } = require("agent-ready/next");`;
 
 /** Code for the withAgent options object literal (multi-line, 2-space indented, no trailing newline). */
 export function optionsObjectCode(siteUrl: string | undefined): string {
-  if (siteUrl) return `{\n  siteUrl: ${JSON.stringify(siteUrl)},\n}`;
+  const url = siteUrl
+    ? [`  siteUrl: ${JSON.stringify(siteUrl)},`]
+    : [
+        "  // TODO: set NEXT_PUBLIC_SITE_URL to your public site URL (e.g. https://example.com).",
+        `  siteUrl: process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000",`,
+      ];
   return [
     "{",
-    "  // TODO: set NEXT_PUBLIC_SITE_URL to your public site URL (e.g. https://example.com).",
-    `  siteUrl: process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000",`,
+    ...url,
+    "  // How AI may use your content (https://contentsignals.org). Add aiTrain: true or false to say",
+    "  // whether models may train on it.",
+    "  contentSignals: { search: true, aiInput: true },",
     "}",
   ].join("\n");
 }

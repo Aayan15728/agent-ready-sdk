@@ -1,16 +1,18 @@
 /**
- * Generated agent resources, served by the internal route when a rewrite adds `?agent-ready-resource=<kind>`:
+ * Generated agent resources, served by the internal route at /agent-ready/.resource/<kind>:
  *
- *   /robots.txt                                  robots     (opt-in: `robots`)
+ *   /robots.txt                                  robots     (`robots`, default on)
+ *   /llms.txt, /llms-full.txt                    llms, llms-full (`llmsTxt`, default on)
+ *   /.well-known/mcp/server-card.json            mcp-card   (`mcp`, default on)
  *   /sitemap.md                                  sitemap-md (always)
  *   /.well-known/agent-skills/index.json         skills     (`discovery`, default on)
  *   /.well-known/agent-skills/<name>/SKILL.md    skill-md   (`discovery`)
  *   /.well-known/ard.json                        ard        (`discovery`)
- *   /.well-known/api-catalog                     api-catalog (opt-in: `apiCatalog`)
- *   /.well-known/openapi.json                    openapi    (opt-in: `apiCatalog`)
+ *   /.well-known/api-catalog                     api-catalog (`apiCatalog`, default on)
+ *   /.well-known/openapi.json                    openapi    (`apiCatalog`)
  *
- * Everything here describes what the site really serves: the markdown twins, llms.txt and sitemap.md.
- * Nothing claims an MCP server, OAuth or an API the site does not have.
+ * Everything here describes what the site really serves: the markdown twins, llms.txt, sitemap.md and
+ * the read-only MCP server. Nothing claims OAuth, payments or an API the site does not have.
  */
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -20,15 +22,18 @@ import { context, fetchHtml, pageUrl, resolvePaths } from "./llms.js";
 import { extractMeta } from "../core/index.js";
 import { mapLimit } from "./http.js";
 import { cachedText } from "./cache.js";
+import { llmsFullTxt, llmsTxt } from "./llms.js";
+import { buildServerCard } from "./mcp.js";
 import type { AiBotStance, ResolvedAgentReadyOptions } from "./types.js";
 
-export const RESOURCE_KINDS = ["robots", "sitemap-md", "skills", "skill-md", "ard", "api-catalog", "openapi"] as const;
+export const RESOURCE_KINDS = ["robots", "sitemap-md", "skills", "skill-md", "ard", "api-catalog", "openapi", "llms", "llms-full", "mcp-card"] as const;
 export type ResourceKind = (typeof RESOURCE_KINDS)[number];
 
 export const SKILLS_INDEX_PATH = "/.well-known/agent-skills/index.json";
 export const ARD_PATH = "/.well-known/ard.json";
 export const API_CATALOG_PATH = "/.well-known/api-catalog";
 export const OPENAPI_PATH = "/.well-known/openapi.json";
+export const MCP_CARD_PATH = "/.well-known/mcp/server-card.json";
 export const AGENT_SKILLS_SCHEMA = "https://schemas.agentskills.io/discovery/0.2.0/schema.json";
 
 /**
@@ -65,6 +70,8 @@ export async function serveResource(kind: ResourceKind, request: Request, config
     kind === "robots" ? config.robots !== null
     : kind === "api-catalog" || kind === "openapi" ? config.apiCatalog
     : kind === "sitemap-md" ? true
+    : kind === "llms" || kind === "llms-full" ? config.llms !== null
+    : kind === "mcp-card" ? config.mcp !== null
     : config.discovery;
   if (!enabled) return plainNotFound();
 
@@ -72,7 +79,7 @@ export async function serveResource(kind: ResourceKind, request: Request, config
     case "robots":
       return respond(buildRobotsTxt(config), PLAIN);
     case "sitemap-md":
-      return cachedText(request, "sitemap-md", config.cacheTtl, async () => ({
+      return cachedText(request, `sitemap-md:${context(request).origin}`, config.cacheTtl, async () => ({
         body: await buildSitemapMd(request, config),
         headers: { "Content-Type": MARKDOWN, ...signalHeaders(config) },
       }));
@@ -88,7 +95,18 @@ export async function serveResource(kind: ResourceKind, request: Request, config
       return json(buildApiCatalog(config), "application/linkset+json");
     case "openapi":
       return json(buildOpenApi(config), "application/json");
+    case "llms":
+      return llmsTxt({ ...llmsBase(config) })(request);
+    case "llms-full":
+      return llmsFullTxt({ ...llmsBase(config), limit: config.llms!.fullLimit })(request);
+    case "mcp-card":
+      return json(buildServerCard(config), "application/json");
   }
+}
+
+function llmsBase(config: ResolvedAgentReadyOptions) {
+  const l = config.llms!;
+  return { title: l.title, description: l.description ?? undefined, routes: l.routes ?? undefined, autoDescription: true };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -178,6 +196,9 @@ export function buildSkillMd(config: ResolvedAgentReadyOptions): string {
   if (config.markdown.negotiation) how.push(`- Request any page with the header \`Accept: text/markdown\` to get clean markdown instead of HTML.`);
   if (config.markdown.suffix) how.push(`- Or add \`.md\` to any page URL (\`${site}/pricing\` → \`${site}/pricing.md\`; the home page is \`${site}/index.md\`).`);
   const indexes = [`- \`${site}/sitemap.md\`: every public page, linked to its markdown version.`];
+  if (config.mcp) {
+    indexes.push(`- MCP server (Streamable HTTP, no auth): \`${site}${config.mcp}\` with read-only tools \`list_pages\`, \`search_pages\` and \`read_page\`.`);
+  }
   if (config.llmsTxt) {
     indexes.unshift(`- \`${site}/llms.txt\`: a short index of the site.`, `- \`${site}/llms-full.txt\`: the full text of the main pages in one file.`);
   }
@@ -246,6 +267,9 @@ export function buildArdCatalog(config: ResolvedAgentReadyOptions) {
     { identifier: urn("sitemap-md"), displayName: "Markdown sitemap", description: "Every public page, linked to its markdown version.", mediaType: "text/markdown", url: `${site}/sitemap.md` },
     { identifier: urn("agent-skills"), displayName: "Agent Skills index", description: `Skill explaining how to read ${config.siteName}.`, mediaType: "application/json", url: `${site}${SKILLS_INDEX_PATH}` },
   );
+  if (config.mcp) {
+    entries.push({ identifier: urn("mcp-server"), displayName: "MCP server", description: "Read-only MCP server: list, search and read pages.", mediaType: "application/json", url: `${site}${MCP_CARD_PATH}` });
+  }
   if (config.apiCatalog) {
     entries.push({ identifier: urn("api-catalog"), displayName: "API catalog", description: "RFC 9727 catalog of the read-only content API.", mediaType: "application/linkset+json", url: `${site}${API_CATALOG_PATH}` });
   }

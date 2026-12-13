@@ -168,6 +168,24 @@ function get(rawPath, headers = {}, timeoutMs = 30_000) {
   });
 }
 
+function post(rawPath, json) {
+  return new Promise((resolve, reject) => {
+    const data = Buffer.from(JSON.stringify(json));
+    const req = http.request(
+      { host: "localhost", port: PORT, path: rawPath, method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "content-length": data.length } },
+      (res) => {
+        const chunks = [];
+        res.on("data", (c) => chunks.push(c));
+        res.on("end", () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks).toString("utf8") }));
+        res.on("error", reject);
+      },
+    );
+    req.setTimeout(60_000, () => req.destroy(new Error(`timeout for POST ${rawPath}`)));
+    req.on("error", reject);
+    req.end(data);
+  });
+}
+
 const header = (res, name) => {
   const v = res.headers[name.toLowerCase()];
   return Array.isArray(v) ? v.join(", ") : (v ?? "");
@@ -592,13 +610,34 @@ async function runAssertions() {
     assert(llms304.status === 304, `llms.txt: expected 304, got ${llms304.status}`);
   });
 
-  await test("Preview page lists every page and shows a side-by-side view", async () => {
+  await test("Preview is off in production unless enabled", async () => {
     const list = await get("/agent-ready/.preview");
-    assert(list.status === 200 && isHtml(list), `status ${list.status} ${contentType(list)}`);
-    for (const p of ["/pricing", "/blog/hello-world", "hand-written"]) assert(list.body.includes(p), `preview list missing ${p}`);
-    assert(/noindex/.test(list.body) || /noindex/.test(header(list, "x-robots-tag")), "preview should be noindex");
-    const detail = await get("/agent-ready/.preview?path=/pricing");
-    assert(detail.status === 200 && detail.body.includes("<iframe") && detail.body.includes("Hand-written for agents"), "detail view should show the page and its markdown");
+    assert(list.status === 404, `expected 404 in production, got ${list.status}`);
+  });
+
+  await test("The internal route can't be requested directly", async () => {
+    const res = await get("/agent-ready/pricing", { accept: "text/markdown" });
+    assert(res.status === 404, `expected 404, got ${res.status}`, snippet(res.body));
+  });
+
+  await test("MCP server: initialize, list tools, search and read pages", async () => {
+    const rpc = async (body) => {
+      const r = await post("/mcp", body);
+      assert(r.status === 200, `status ${r.status}`, snippet(r.body));
+      return JSON.parse(r.body);
+    };
+    const init = await rpc({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "e2e", version: "1" } } });
+    assert(init.result?.protocolVersion === "2025-06-18", "initialize failed", JSON.stringify(init));
+    const tools = await rpc({ jsonrpc: "2.0", id: 2, method: "tools/list" });
+    assert(tools.result.tools.length === 3, "expected 3 tools");
+    const search = await rpc({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "search_pages", arguments: { query: "pricing team" } } });
+    assert(/\/pricing/.test(search.result.content[0].text), "search should find /pricing", search.result.content[0].text);
+    const read = await rpc({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "read_page", arguments: { path: "/pricing" } } });
+    assert(read.result.content[0].text.includes("Hand-written for agents"), "read_page should serve the hand-written pricing page");
+    const secret = await rpc({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "read_page", arguments: { path: "/dashboard" } } });
+    assert(secret.result.isError === true, "read_page must refuse /dashboard");
+    const card = JSON.parse((await get("/.well-known/mcp/server-card.json")).body);
+    assert(card.transport?.url?.endsWith("/mcp"), "server card should point at /mcp");
   });
 
   await test("agent-ready check passes the agent-discovery checks", async ({ note }) => {

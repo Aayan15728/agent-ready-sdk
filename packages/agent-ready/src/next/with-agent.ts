@@ -1,15 +1,70 @@
 import type { NextConfig } from "next";
 import { BASE_PATH_ENV, contentSignalValue, excludeLookahead, isExcluded, resolveOptions } from "./config.js";
-import { API_CATALOG_PATH, ARD_PATH, OPENAPI_PATH, SKILLS_INDEX_PATH, skillMdPath } from "./resources.js";
+import { API_CATALOG_PATH, ARD_PATH, MCP_CARD_PATH, OPENAPI_PATH, SKILLS_INDEX_PATH, skillMdPath } from "./resources.js";
 import {
   CONFIG_ENV,
   INTERNAL_HEADER,
   INTERNAL_ROUTE,
+  MCP_SEGMENT,
   RESOURCE_SEGMENT,
   SUFFIX_SEGMENT,
   type AgentReadyOptions,
+  type ProjectFiles,
   type ResolvedAgentReadyOptions,
 } from "./types.js";
+
+const EXT = ["ts", "tsx", "js", "jsx", "mjs"];
+
+/**
+ * Finds files the project already serves, so defaults never replace them: app/robots.ts or
+ * public/robots.txt, an llms.txt route or file, an /mcp route. Looks in app/ and src/app/.
+ */
+export function detectProjectFiles(cwd = process.cwd()): ProjectFiles {
+  // Loaded at run time so bundlers don't trace the whole project: this module also ships with
+  // <AgentLinks> in server bundles, but detection only ever runs inside next.config.
+  const fs = (process as { getBuiltinModule?: (id: string) => unknown }).getBuiltinModule?.("node:fs") as typeof import("node:fs") | undefined;
+  if (!fs) return {};
+  const { existsSync, readdirSync } = fs;
+  const has = (...paths: string[]) => paths.some((p) => existsSync(`${cwd}/${p}`));
+  const appDirs = ["app", "src/app"].filter((a) => existsSync(`${cwd}/${a}`));
+  // Route groups: app/(marketing)/mcp serves /mcp too.
+  const roots = appDirs.flatMap((a) => [a, ...listDirs(`${cwd}/${a}`, readdirSync).filter((d) => d.startsWith("(")).map((d) => `${a}/${d}`)]);
+  const route = (dir: string) => roots.flatMap((a) => EXT.map((e) => `${a}/${dir}/route.${e}`));
+  return {
+    robots: has("public/robots.txt", ...appDirs.flatMap((a) => [...EXT, "txt"].map((e) => `${a}/robots.${e}`)), ...route("robots.txt")),
+    llmsTxt: has("public/llms.txt", ...route("llms.txt")),
+    mcp: has(...roots.map((a) => `${a}/mcp`), "pages/mcp.ts", "pages/mcp.js", "pages/mcp", "public/mcp"),
+    publicMarkdown: publicMarkdownPaths(`${cwd}/public`, readdirSync),
+  };
+}
+
+function listDirs(dir: string, readdirSync: typeof import("node:fs").readdirSync): string[] {
+  try {
+    return readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
+  } catch {
+    return [];
+  }
+}
+
+/** "/readme" for public/readme.md: the `.md` rule must not take files the app already serves. */
+function publicMarkdownPaths(root: string, readdirSync: typeof import("node:fs").readdirSync, max = 200): string[] {
+  const out: string[] = [];
+  const walk = (dir: string, prefix: string, depth: number) => {
+    if (depth > 4 || out.length >= max) return;
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (e.isDirectory()) walk(`${dir}/${e.name}`, `${prefix}/${e.name}`, depth + 1);
+      else if (e.name.toLowerCase().endsWith(".md") && out.length < max) out.push(`${prefix}/${e.name.slice(0, -3)}`);
+    }
+  };
+  walk(root, "", 0);
+  return out;
+}
 
 type Rewrite = { source: string; destination: string; basePath?: false; locale?: false; has?: RouteHas[]; missing?: RouteHas[] };
 type RouteHas = { type: "header" | "cookie" | "query"; key: string; value?: string } | { type: "host"; key?: undefined; value: string };
@@ -23,7 +78,8 @@ export type NextConfigFunction = (
 ) => NextConfig | Promise<NextConfig>;
 
 /** Matches "Accept" headers that mention text/markdown. `has` values are regexes anchored as ^...$. */
-const ACCEPT_MARKDOWN = ".*text/markdown.*";
+// Media types are case-insensitive; `has` values are plain regexes without flags, so spell it out.
+const ACCEPT_MARKDOWN = `.*${[..."text/markdown"].map((ch) => (/[a-z]/.test(ch) ? `[${ch}${ch.toUpperCase()}]` : ch)).join("")}.*`;
 
 /**
  * Wraps a Next.js config so every HTML page gets a markdown twin:
@@ -43,7 +99,7 @@ export function withAgent(
   options: AgentReadyOptions,
 ): NextConfig | NextConfigFunction {
   // Resolve eagerly so a bad siteUrl fails at config load, not at request time.
-  const resolved = resolveOptions(options);
+  const resolved = resolveOptions(options, detectProjectFiles());
   if (typeof nextConfig === "function") {
     const fn = nextConfig;
     return async (phase, ctx) => applyAgent((await fn(phase, ctx)) ?? {}, resolved);
@@ -61,7 +117,7 @@ function applyAgent(config: NextConfig, resolved: ResolvedAgentReadyOptions): Ne
 
   const userRewrites = config.rewrites;
   const userHeaders = config.headers;
-  const ours = buildRewrites(resolved);
+  const ours = buildRewrites(resolved, basePath);
   const linkHeaders = buildLinkHeaders(resolved, basePath);
 
   const next: NextConfig = {
@@ -127,7 +183,7 @@ function escapeRegex(s: string): string {
  *   negative lookahead, so excluded pages keep serving HTML. The handler also returns 404 for them.
  *   Excluding /agent-ready/** also stops rewritten paths from matching again (beforeFiles chain).
  */
-export function buildRewrites(resolved: ResolvedAgentReadyOptions): Rewrite[] {
+export function buildRewrites(resolved: ResolvedAgentReadyOptions, basePath = ""): Rewrite[] {
   const la = excludeLookahead(resolved.exclude);
   const missing: RouteHas[] = [{ type: "header", key: INTERNAL_HEADER }];
   const homeExcluded = isExcluded("/", resolved.exclude);
@@ -135,18 +191,30 @@ export function buildRewrites(resolved: ResolvedAgentReadyOptions): Rewrite[] {
   const rules: Rewrite[] = [];
   const resource = (source: string, kind: string) =>
     rules.push({ source, destination: `${INTERNAL_ROUTE}/${RESOURCE_SEGMENT}/${kind}`, missing });
+  // With a basePath these are served under it (/docs/robots.txt): Next.js cannot rewrite from the domain
+  // root into the app. The domain root (another app or a proxy) has to serve or forward them.
+  const rootResource = resource;
+  void basePath;
 
   // Generated resources first, so e.g. /sitemap.md is not taken by the .md suffix rule.
   resource("/sitemap.md", "sitemap-md");
-  if (resolved.robots) resource("/robots.txt", "robots");
+  if (resolved.robots) rootResource("/robots.txt", "robots");
+  if (resolved.llms) {
+    rootResource("/llms.txt", "llms");
+    rootResource("/llms-full.txt", "llms-full");
+  }
+  if (resolved.mcp) {
+    rootResource(MCP_CARD_PATH, "mcp-card");
+    rules.push({ source: resolved.mcp, destination: `${INTERNAL_ROUTE}/${MCP_SEGMENT}`, missing });
+  }
   if (resolved.discovery) {
-    resource(SKILLS_INDEX_PATH, "skills");
-    resource(skillMdPath(resolved), "skill-md");
-    resource(ARD_PATH, "ard");
+    rootResource(SKILLS_INDEX_PATH, "skills");
+    rootResource(skillMdPath(resolved), "skill-md");
+    rootResource(ARD_PATH, "ard");
   }
   if (resolved.apiCatalog) {
-    resource(API_CATALOG_PATH, "api-catalog");
-    resource(OPENAPI_PATH, "openapi");
+    rootResource(API_CATALOG_PATH, "api-catalog");
+    rootResource(OPENAPI_PATH, "openapi");
   }
 
   if (resolved.markdown.suffix) {

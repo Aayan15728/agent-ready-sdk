@@ -21,5 +21,8 @@ export function AgentLinks({ path }: AgentLinksProps) {
   const config = readRuntimeConfig("http://localhost/");
   const normalized = (path || "/").startsWith("/") ? path || "/" : `/${path}`;
   if (isExcluded(normalized.split(/[?#]/, 1)[0] ?? "/", config.exclude)) return null;
-  return <link rel="alternate" type="text/markdown" href={markdownHref(normalized, readBasePath())} />;
+  const page = normalized.split(/[?#]/, 1)[0] ?? "/";
+  // With the .md suffix off, the markdown is reached by Accept negotiation on the page URL itself.
+  const href = config.markdown.suffix ? markdownHref(normalized, readBasePath()) : `${readBasePath()}${page}`;
+  return <link rel="alternate" type="text/markdown" href={href} />;
 }

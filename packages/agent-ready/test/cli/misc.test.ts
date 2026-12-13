@@ -154,3 +154,21 @@ describe("html helpers", () => {
     expect(looksLikeMarkdown("just plain words")).toBe(false);
   });
 });
+
+describe("implementation skill", () => {
+  it("the repo copy matches the one the CLI writes", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { SKILL_MD } = await import("../../src/cli/skill.js");
+    const repoCopy = readFileSync(new URL("../../../../skills/agent-ready/SKILL.md", import.meta.url), "utf8");
+    expect(repoCopy).toBe(SKILL_MD);
+    expect(SKILL_MD).toMatch(/^---\nname: agent-ready\ndescription: .+\n---\n/);
+  });
+
+  it("`skill --print` writes it to stdout", async () => {
+    const { main } = await import("../../src/cli/main.js");
+    const { createTestIo } = await import("./helpers.js");
+    const io = createTestIo();
+    expect(await main(["skill", "--print"], { io })).toBe(0);
+    expect(io.stdout).toContain("# Set up agent-ready");
+  });
+});

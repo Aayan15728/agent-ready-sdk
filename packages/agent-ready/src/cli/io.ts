@@ -11,6 +11,8 @@ export interface CliIo {
   env: Record<string, string | undefined>;
   /** Whether ANSI colors may be used on stdout. */
   color: boolean;
+  /** Whether a person can answer prompt() (stdin is a terminal). */
+  interactive?: boolean;
 }
 
 export function shouldUseColor(
@@ -70,5 +72,6 @@ export async function createProcessIo(): Promise<CliIo> {
     cwd: process.cwd(),
     env: process.env,
     color: shouldUseColor(process.env, process.stdout.isTTY),
+    interactive: process.stdin.isTTY === true,
   };
 }

@@ -35,7 +35,7 @@ describe("robots.txt", () => {
   });
 
   it("supports per-bot stances, including unknown bots", () => {
-    const cfg = resolveOptions({ siteUrl: SITE, robots: { aiBots: { GPTBot: "disallow", NewBot: "disallow" } } });
+    const cfg = resolveOptions({ siteUrl: SITE, robots: { aiBots: { GPTBot: "disallow", NewBot: "disallow" } }, contentSignals: false });
     const txt = buildRobotsTxt(cfg);
     const blocked = txt.slice(txt.lastIndexOf("User-agent: GPTBot"));
     expect(blocked).toContain("User-agent: NewBot");
@@ -83,7 +83,8 @@ describe("ARD catalog", () => {
   it("lists real resources with urn:air ids, names, media types and one url each", () => {
     const cat = buildArdCatalog(resolveOptions({ siteUrl: SITE, apiCatalog: true }));
     expect(cat.specVersion).toBe("0.91");
-    expect(cat.entries.length).toBe(5);
+    // llms.txt, llms-full.txt, sitemap.md, skills, MCP server, API catalog
+    expect(cat.entries.length).toBe(6);
     for (const e of cat.entries) {
       expect(e.identifier).toMatch(/^urn:air:/);
       expect(e.displayName).toBeTruthy();
@@ -168,9 +169,9 @@ describe("internal route markers", () => {
     const { GET } = await import("../../src/next/markdown-route.js");
     const { CONFIG_ENV } = await import("../../src/next/types.js");
     const prev = process.env[CONFIG_ENV];
-    process.env[CONFIG_ENV] = JSON.stringify(resolveOptions({ siteUrl: SITE, robots: {}, contentSignals: { search: true } }));
+    process.env[CONFIG_ENV] = JSON.stringify(resolveOptions({ siteUrl: SITE, robots: {}, contentSignals: { search: true }, apiCatalog: false }));
     try {
-      const robots = await GET(new Request(`${SITE}/agent-ready/.resource/robots`), { params: { path: [".resource", "robots"] } });
+      const robots = await GET(new Request(`${SITE}/robots.txt`), { params: { path: [".resource", "robots"] } });
       expect(robots.status).toBe(200);
       expect(robots.headers.get("content-type")).toContain("text/plain");
       expect(await robots.text()).toContain("Content-Signal: search=yes");

@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { runCheckCommand, normalizeTargetUrl } from "./check.js";
 import { runInit } from "./init.js";
 import { runPages } from "./pages.js";
+import { runSkill } from "./skill.js";
 import { createColors, createProcessIo, type CliIo } from "./io.js";
 import type { PlaywrightLoader } from "./playwright.js";
 import { readVersion } from "./version.js";
@@ -10,26 +11,33 @@ import { readVersion } from "./version.js";
 export const HELP = `agent-ready: make your site readable by AI agents
 
 Usage:
-  agent-ready init [--yes] [--cwd <dir>] [--site-url <url>]
+  agent-ready init [--yes] [--site-url <url>] [--cwd <dir>] [--no-install] [--skill]
   agent-ready check <url> [--json] [--min <score>] [--timeout <ms>]
   agent-ready pages <url> [--dir agent] [--only /a,/b] [--force] [--check]
+  agent-ready skill [--dir <dir>] [--print]
   agent-ready --help | --version
 
 Commands:
-  init     Set up agent-ready in a Next.js App Router project: adds the markdown
-           route, /llms.txt and /llms-full.txt routes, and wraps next.config with
-           withAgent(). Shows a diff and asks before writing. Safe to re-run.
-  check    Score how readable a URL is for AI agents (0-100): markdown via
-           Accept header and .md URL, /llms.txt, robots.txt AI bot rules, JSON-LD,
-           markdown alternate link, server-rendered text (needs Playwright).
+  init     Set up agent-ready in a Next.js App Router project: installs the
+           package, wraps next.config with withAgent() and adds one route file.
+           Shows a diff and asks first (--yes skips the question, for scripts and
+           coding agents). Safe to re-run.
+  check    Score how readable a URL is for AI agents (0-100), with a fix for
+           every lost point: markdown, llms.txt, robots.txt, Content-Signal,
+           sitemap, 404s, Agent Skills, JSON-LD, server-rendered text.
   pages    Make the hand-written half of your dual pages: exports each page's
            markdown from a running site into agent/<path>.md for you to edit.
            --check reports hand-written pages whose HTML page changed since.
+  skill    Write the agent-ready skill for coding agents to
+           .claude/skills/agent-ready/SKILL.md (--print writes it to stdout).
 
 Options:
   --yes, -y          init: apply without asking
   --cwd <dir>        init: project directory (default: current directory)
-  --site-url <url>   init: public site URL (default: NEXT_PUBLIC_SITE_URL env var)
+  --site-url <url>   init: public site URL (default: package.json homepage, else
+                     the NEXT_PUBLIC_SITE_URL env var at build time)
+  --no-install       init: don't install the package
+  --skill            init: also write the coding-agent skill
   --json             check: print machine-readable JSON
   --min <score>      check: exit with code 1 if the score is below <score>
   --timeout <ms>     check, pages: per-request timeout (default 10000)
@@ -48,6 +56,8 @@ Exit codes:
 export interface MainDeps {
   io?: CliIo;
   loadPlaywright?: PlaywrightLoader;
+  /** Tests: never run a package manager. */
+  noInstall?: boolean;
 }
 
 function usageError(io: CliIo, message: string): number {
@@ -81,6 +91,8 @@ export async function main(argv: string[], deps: MainDeps = {}): Promise<number>
           yes: { type: "boolean", short: "y" },
           cwd: { type: "string" },
           "site-url": { type: "string" },
+          "no-install": { type: "boolean" },
+          skill: { type: "boolean" },
           help: { type: "boolean", short: "h" },
         },
       }));
@@ -92,9 +104,34 @@ export async function main(argv: string[], deps: MainDeps = {}): Promise<number>
       return 0;
     }
     return runInit(
-      { cwd: resolve(io.cwd, values.cwd ?? "."), yes: values.yes, siteUrl: values["site-url"] },
+      {
+        cwd: resolve(io.cwd, values.cwd ?? "."),
+        yes: values.yes,
+        siteUrl: values["site-url"],
+        install: !values["no-install"] && !deps.noInstall,
+        skill: values.skill,
+      },
       io,
     );
+  }
+
+  if (command === "skill") {
+    let values;
+    try {
+      ({ values } = parseArgs({
+        args: rest,
+        strict: true,
+        allowPositionals: false,
+        options: { dir: { type: "string" }, cwd: { type: "string" }, print: { type: "boolean" }, help: { type: "boolean", short: "h" } },
+      }));
+    } catch (err) {
+      return usageError(io, (err as Error).message);
+    }
+    if (values.help) {
+      io.out(HELP);
+      return 0;
+    }
+    return runSkill({ cwd: resolve(io.cwd, values.cwd ?? "."), dir: values.dir, print: values.print }, io);
   }
 
   if (command === "check") {

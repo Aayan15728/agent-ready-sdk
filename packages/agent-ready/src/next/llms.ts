@@ -16,6 +16,8 @@ import type { ResolvedAgentReadyOptions } from "./types.js";
 export interface LlmsTxtOptions {
   title: string;
   description?: string;
+  /** Use the home page's meta description when `description` is not set. */
+  autoDescription?: boolean;
   /** Page paths ("/pricing") or absolute URLs on the site. Defaults to the URLs in /sitemap.xml. */
   routes?: string[];
 }
@@ -34,7 +36,7 @@ const TEXT_TYPE = "text/plain; charset=utf-8";
 export function llmsTxt(options: LlmsTxtOptions): RouteHandler {
   return async function GET(request: Request): Promise<Response> {
     const ctx = context(request);
-    return cachedText(request, `llms:${JSON.stringify(options)}`, ctx.config.cacheTtl, async () => {
+    return cachedText(request, `llms:${ctx.origin}:${JSON.stringify(options)}`, ctx.config.cacheTtl, async () => {
     const paths = await resolvePaths(ctx, options.routes);
     const pages = await mapLimit(paths, CONCURRENCY, async (path): Promise<LlmsPage | null> => {
       const html = await fetchHtml(ctx, path);
@@ -43,13 +45,11 @@ export function llmsTxt(options: LlmsTxtOptions): RouteHandler {
       const meta = extractMeta(html, url);
       return { url, title: meta.title, description: meta.description };
     });
-    const body = buildLlmsTxt({
-      title: options.title,
-      description: options.description,
-      pages: pages.filter((p): p is LlmsPage => p !== null),
-      markdownLinks: true,
-    });
-    return { body, headers: { "Content-Type": TEXT_TYPE } };
+    const found = pages.filter((p): p is LlmsPage => p !== null);
+    const home = found.find((p) => p.url === pageUrl(ctx, "/"));
+    const description = options.description ?? (options.autoDescription ? home?.description : undefined);
+    const body = buildLlmsTxt({ title: options.title, description, pages: found, markdownLinks: ctx.config.markdown.suffix });
+    return { body: `${body.trimEnd()}\n${agentAccess(ctx)}`, headers: { "Content-Type": TEXT_TYPE } };
     });
   };
 }
@@ -58,18 +58,37 @@ export function llmsFullTxt(options: LlmsFullTxtOptions): RouteHandler {
   const limit = Math.max(0, Math.floor(options.limit ?? 50));
   return async function GET(request: Request): Promise<Response> {
     const ctx = context(request);
-    return cachedText(request, `llms-full:${limit}:${JSON.stringify(options)}`, ctx.config.cacheTtl, async () => {
+    return cachedText(request, `llms-full:${ctx.origin}:${limit}:${JSON.stringify(options)}`, ctx.config.cacheTtl, async () => {
     const paths = (await resolvePaths(ctx, options.routes)).slice(0, limit);
     const docs = await mapLimit(paths, CONCURRENCY, async (path) => {
       const html = await fetchHtml(ctx, path);
       if (html === null) return null;
       return htmlToMarkdown(html, { url: pageUrl(ctx, path) }).markdown.trim();
     });
-    const header = [`# ${options.title}`, options.description ? `> ${options.description}` : ""].filter(Boolean).join("\n\n");
+    let description = options.description;
+    if (description === undefined && options.autoDescription) {
+      const html = await fetchHtml(ctx, "/");
+      description = html ? extractMeta(html, pageUrl(ctx, "/")).description : undefined;
+    }
+    const header = [`# ${options.title}`, description ? `> ${description}` : ""].filter(Boolean).join("\n\n");
     const body = [header, ...docs.filter((d): d is string => !!d)].join("\n\n---\n\n");
     return { body: `${body}\n`, headers: { "Content-Type": TEXT_TYPE } };
     });
   };
+}
+
+/** "## Agent access" section: how agents can read the site, including the MCP server when it is on. */
+function agentAccess(ctx: Ctx): string {
+  const c = ctx.config;
+  const site = c.siteUrl;
+  const lines = ["", "## Agent access", ""];
+  if (c.markdown.suffix || c.markdown.negotiation) {
+    const how = [c.markdown.suffix ? "add `.md` to any page URL" : "", c.markdown.negotiation ? "send `Accept: text/markdown`" : ""].filter(Boolean).join(" or ");
+    lines.push(`- [Markdown sitemap](${site}/sitemap.md): every page as markdown (${how})`);
+  }
+  if (c.llms) lines.push(`- [Full text](${site}/llms-full.txt): the main pages in one file`);
+  if (c.mcp) lines.push(`- [MCP server](${site}${c.mcp}): read-only Model Context Protocol endpoint (Streamable HTTP) with list_pages, search_pages and read_page`);
+  return lines.length > 3 ? `${lines.join("\n")}\n` : "";
 }
 
 export interface Ctx {
@@ -81,7 +100,28 @@ export interface Ctx {
 
 export function context(request: Request): Ctx {
   const config = readRuntimeConfig(request.url);
-  return { origin: new URL(request.url).origin, config, basePath: readBasePath(), site: new URL(config.siteUrl) };
+  return { origin: internalOrigin(request.url, config), config, basePath: readBasePath(), site: new URL(config.siteUrl) };
+}
+
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * Origin the server fetches its own pages from. `next start` behind a TLS proxy builds request.url from
+ * X-Forwarded-Proto (https://localhost:3000), which it cannot connect to itself: use http there.
+ */
+export function internalOrigin(requestUrl: string, config: ResolvedAgentReadyOptions): string {
+  const env = process.env.AGENT_READY_INTERNAL_ORIGIN;
+  if (config.internalOrigin) return config.internalOrigin;
+  if (env) {
+    try {
+      return new URL(env).origin;
+    } catch {
+      /* ignore a bad value */
+    }
+  }
+  const url = new URL(requestUrl);
+  if (url.protocol === "https:" && LOCAL_HOSTS.has(url.hostname)) url.protocol = "http:";
+  return url.origin;
 }
 
 export function pageUrl(ctx: Ctx, path: string): string {
@@ -94,11 +134,14 @@ export async function fetchHtml(ctx: Ctx, path: string): Promise<string | null> 
 }
 
 /** Ordered, de-duplicated, non-excluded page paths (relative to siteUrl / basePath). */
+export const MAX_PAGES = 500;
+
 export async function resolvePaths(ctx: Ctx, routes: string[] | undefined): Promise<string[]> {
   const raw = routes ?? (await sitemapPaths(ctx));
   const seen = new Set<string>();
   const out: string[] = [];
   for (const entry of raw) {
+    if (out.length >= MAX_PAGES) break;
     const path = toSitePath(ctx, entry);
     if (path === null || seen.has(path) || isExcluded(path, ctx.config.exclude)) continue;
     seen.add(path);

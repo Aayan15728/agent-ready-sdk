@@ -48,7 +48,12 @@ export function readSourceHash(md: string): string | null {
 }
 
 export function fileForPath(root: string, path: string): string | null {
-  const rel = path === "/" ? "index" : decodeURIComponent(path.replace(/^\/+|\/+$/g, ""));
+  let rel: string;
+  try {
+    rel = path === "/" ? "index" : decodeURIComponent(path.replace(/^\/+|\/+$/g, ""));
+  } catch {
+    return null; // malformed percent-encoding, e.g. "/100%"
+  }
   const file = resolve(root, `${rel}.md`);
   return file.startsWith(root + sep) ? file : null;
 }

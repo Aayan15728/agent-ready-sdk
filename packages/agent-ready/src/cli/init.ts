@@ -1,8 +1,10 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { unifiedDiff } from "./diff.js";
 import { createColors, type CliIo } from "./io.js";
+import { writeSkill } from "./skill.js";
 import {
   NEXT_CONFIG_FILES,
   manualWrapInstructions,
@@ -14,6 +16,10 @@ export interface InitOptions {
   cwd: string;
   yes?: boolean;
   siteUrl?: string;
+  /** Install the agent-ready package when it is missing (the CLI turns this on; --no-install turns it off). */
+  install?: boolean;
+  /** Also write the coding-agent skill to .claude/skills/agent-ready/SKILL.md. */
+  skill?: boolean;
 }
 
 export interface PlannedChange {
@@ -45,6 +51,7 @@ const ROUTE_EXTS = ["ts", "tsx", "js", "jsx", "mjs"];
 
 interface PackageJson {
   name?: string;
+  homepage?: string;
   description?: string;
   dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
@@ -73,7 +80,10 @@ export function siteTitleFromPackageName(name: string | undefined): string {
 export function normalizeSiteUrl(raw: string): string {
   let url: URL;
   try {
-    url = new URL(raw);
+    // "example.com" → "https://example.com": agents and people often leave the scheme out.
+    const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(raw.trim()) ? raw.trim() : `https://${raw.trim()}`;
+    url = new URL(withScheme);
+    if (!url.hostname.includes(".") && url.hostname !== "localhost") throw new Error("no domain");
   } catch {
     throw new InitError(`--site-url must be an absolute URL (got "${raw}")`);
   }
@@ -99,9 +109,9 @@ function detectPackageManager(root: string): InitPlan["packageManager"] {
 
 export function markdownRouteSource(): string {
   return [
-    "// Markdown version of every page. withAgent() in next.config rewrites",
-    "// `Accept: text/markdown` and `*.md` requests to this route.",
-    `export { GET } from "agent-ready/next/markdown-route";`,
+    "// agent-ready: markdown pages, llms.txt, robots.txt, discovery files and the MCP server.",
+    "// withAgent() in next.config sends those requests here. Nothing else to edit.",
+    `export { GET, POST, OPTIONS } from "agent-ready/next/route";`,
     "",
   ].join("\n");
 }
@@ -143,11 +153,12 @@ export function planInit(opts: InitOptions): InitPlan {
     );
   }
 
-  const siteUrl = opts.siteUrl ? normalizeSiteUrl(opts.siteUrl) : undefined;
+  // --site-url, else package.json "homepage" when it is a real URL. Otherwise the config reads
+  // NEXT_PUBLIC_SITE_URL at build time.
+  const homepage = typeof pkg.homepage === "string" && /^https?:\/\//.test(pkg.homepage) ? pkg.homepage : undefined;
+  const siteUrl = opts.siteUrl ? normalizeSiteUrl(opts.siteUrl) : homepage ? normalizeSiteUrl(homepage) : undefined;
   const isTs = existsSync(join(root, "tsconfig.json"));
   const ext = isTs ? "ts" : "js";
-  const title = siteTitleFromPackageName(pkg.name);
-  const description = typeof pkg.description === "string" && pkg.description.trim() ? pkg.description.trim() : undefined;
 
   const plan: InitPlan = {
     root,
@@ -160,45 +171,42 @@ export function planInit(opts: InitOptions): InitPlan {
     packageManager: detectPackageManager(root),
   };
 
-  const routes: { dir: string; content: string; label: string }[] = [
-    { dir: join(appDir, "agent-ready", "[[...path]]"), content: markdownRouteSource(), label: "markdown route" },
-    { dir: join(appDir, "llms.txt"), content: llmsRouteSource("llmsTxt", title, description), label: "/llms.txt" },
-    {
-      dir: join(appDir, "llms-full.txt"),
-      content: llmsRouteSource("llmsFullTxt", title, description),
-      label: "/llms-full.txt",
-    },
-  ];
-
-  for (const route of routes) {
-    const content = route.content;
-    const publicName = route.dir.endsWith("llms.txt")
-      ? "llms.txt"
-      : route.dir.endsWith("llms-full.txt")
-        ? "llms-full.txt"
-        : null;
-    if (publicName && existsSync(join(root, "public", publicName))) {
-      plan.warnings.push(
-        `public/${publicName} exists and conflicts with the generated ${route.label} route; skipped. ` +
-          `Delete public/${publicName} and re-run init to use the generated one.`,
-      );
-      continue;
-    }
-    const existing = ROUTE_EXTS.map((e) => join(route.dir, `route.${e}`)).find((p) => existsSync(p));
-    if (!existing) {
-      const path = join(route.dir, `route.${ext}`);
-      plan.changes.push({ path, rel: toRel(root, path), kind: "create", before: null, after: content });
-      continue;
-    }
+  const routeDir = join(appDir, "agent-ready", "[[...path]]");
+  const content = markdownRouteSource();
+  const existing = ROUTE_EXTS.map((e) => join(routeDir, `route.${e}`)).find((p) => existsSync(p));
+  if (!existing) {
+    const path = join(routeDir, `route.${ext}`);
+    plan.changes.push({ path, rel: toRel(root, path), kind: "create", before: null, after: content });
+  } else {
     const before = readText(existing) ?? "";
     const rel = toRel(root, existing);
-    if (before === content) {
-      plan.done.push(`${rel} (${route.label})`);
+    if (before === content || (before.includes("agent-ready") && /\bPOST\b/.test(before))) {
+      plan.done.push(`${rel} (agent-ready route)`);
     } else if (before.includes("agent-ready")) {
-      plan.done.push(`${rel} (${route.label}, customized; left as is)`);
+      // An older route that only exported GET: the MCP endpoint needs POST too.
+      plan.changes.push({ path: existing, rel, kind: "modify", before, after: content });
     } else {
       plan.changes.push({ path: existing, rel, kind: "overwrite", before, after: content });
     }
+  }
+
+  // Files the SDK now generates itself: tell the user what happens to their own versions.
+  const own = (paths: string[]) => paths.find((p) => existsSync(join(root, p)));
+  const appRel = toRel(root, appDir);
+  const ownRobots = own(["public/robots.txt", ...ROUTE_EXTS.map((e) => `${appRel}/robots.${e}`)]);
+  if (ownRobots) {
+    plan.warnings.push(
+      `${ownRobots} exists, so agent-ready leaves robots.txt to it. Delete it to get explicit AI crawler rules and a Content-Signal line (better agent-readiness scores).`,
+    );
+  }
+  const ownLlms = own(["public/llms.txt", ...ROUTE_EXTS.map((e) => `${appRel}/llms.txt/route.${e}`)]);
+  if (ownLlms) {
+    const generated = mentionsAgentReady(readText(join(root, ownLlms)));
+    plan.warnings.push(
+      generated
+        ? `${ownLlms} is an older agent-ready route; you can delete it (and ${appRel}/llms-full.txt): agent-ready now generates both.`
+        : `${ownLlms} exists, so agent-ready links to it instead of generating llms.txt.`,
+    );
   }
 
   // next.config
@@ -232,6 +240,10 @@ export function planInit(opts: InitOptions): InitPlan {
     );
   }
   return plan;
+}
+
+function mentionsAgentReady(text: string | null): boolean {
+  return text !== null && text.includes("agent-ready");
 }
 
 function installCommand(pm: InitPlan["packageManager"]): string {
@@ -286,6 +298,7 @@ export async function runInit(opts: InitOptions, io: CliIo): Promise<number> {
   if (changes.length === 0) {
     if (plan.changes.length === 0 && plan.warnings.length === 0) {
       io.out(`${c.green("✓")} agent-ready is already set up in ${plan.root}\n`);
+      await finish(plan, opts, io);
       if (!plan.hasAgentReadyDependency) {
         io.out(`\nDon't forget to install the package: ${installCommand(plan.packageManager)}\n`);
       }
@@ -295,6 +308,7 @@ export async function runInit(opts: InitOptions, io: CliIo): Promise<number> {
     } else {
       io.out("Nothing written.\n");
     }
+    await finish(plan, opts, io);
     printManual(plan, io);
     return 0;
   }
@@ -308,6 +322,10 @@ export async function runInit(opts: InitOptions, io: CliIo): Promise<number> {
   }
 
   if (!opts.yes) {
+    if (io.interactive === false) {
+      io.out(`Nothing written: no terminal to ask in. Re-run with ${c.cyan("--yes")} to apply these changes.\n`);
+      return 1;
+    }
     const answer = (await io.prompt("Apply? (y/N) ")).trim().toLowerCase();
     if (answer !== "y" && answer !== "yes") {
       io.out("Aborted. No files were changed.\n");
@@ -325,9 +343,31 @@ export async function runInit(opts: InitOptions, io: CliIo): Promise<number> {
     throw err;
   }
   for (const ch of changes) io.out(`${c.green("✓")} ${ch.kind === "create" ? "created" : "updated"} ${ch.rel}\n`);
+  await finish(plan, opts, io);
   printManual(plan, io);
   io.out(`\nThen start your app and run: ${c.cyan("npx agent-ready check http://localhost:3000")}\n`);
   return 0;
+}
+
+/** Installs the package (when asked and missing) and writes the coding-agent skill (--skill). */
+async function finish(plan: InitPlan, opts: InitOptions, io: CliIo): Promise<void> {
+  const c = createColors(io.color);
+  if (opts.install && !plan.hasAgentReadyDependency) {
+    const cmd = installCommand(plan.packageManager);
+    io.out(`\n${c.dim(`$ ${cmd}`)}\n`);
+    const [bin, ...args] = cmd.split(" ");
+    const r = spawnSync(bin!, args, { cwd: plan.root, stdio: "inherit", shell: process.platform === "win32" });
+    if (r.status === 0) {
+      plan.hasAgentReadyDependency = true;
+      io.out(`${c.green("✓")} installed agent-ready\n`);
+    } else {
+      io.out(`${c.yellow("warning")} "${cmd}" failed; run it yourself.\n`);
+    }
+  }
+  if (opts.skill) {
+    const file = await writeSkill(plan.root);
+    io.out(`${c.green("✓")} wrote ${toRel(plan.root, file)} (setup guide for coding agents)\n`);
+  }
 }
 
 function printManual(plan: InitPlan, io: CliIo): void {

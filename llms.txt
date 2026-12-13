@@ -1,0 +1,20 @@
+# agent-ready
+
+> Open-source SDK that makes a website readable by AI agents: markdown versions of every page, generated llms.txt, robots.txt AI crawler rules, Content Signals, a read-only MCP server and agent discovery files. For Next.js (App Router) and Node.js / Express.
+
+## Docs
+
+- [README](README.md): setup, options, MCP server, check command, scores
+- [Implementation skill](skills/agent-ready/SKILL.md): step-by-step setup for coding agents
+- [AGENTS.md](AGENTS.md): working on this repository
+
+## Quick start
+
+- Next.js: `npx agent-ready init --yes --site-url https://your-site.com`
+- Express: `app.use(agentReady({ siteUrl: "https://your-site.com" }))` from `agent-ready/node`
+- Check a site: `npx agent-ready check https://your-site.com`
+
+## Optional
+
+- [Example app](examples/next-app): Next.js site with hand-written pricing markdown and an end-to-end suite
+- [Contributing](CONTRIBUTING.md)
