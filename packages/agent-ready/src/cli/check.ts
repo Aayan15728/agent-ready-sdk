@@ -559,11 +559,9 @@ function wrap(text: string, width: number): string[] {
   return out;
 }
 
-function indent(text: string, prefix: string): string {
-  return text
-    .split("\n")
-    .map((l, i) => (i === 0 ? l : prefix + l))
-    .join("\n");
+/** Snippet lines keep their layout; prose lines are wrapped. */
+function looksLikeCode(line: string): boolean {
+  return /^\s|^[<{}"\]\[]|^(import|export|const|app\.|User-agent|Allow|Disallow|Content-Signal|Sitemap|Link):?|=>|;\s*$|^#|^- \[/.test(line);
 }
 
 /** The "Fix first" list: what failed, why it matters, where the fix goes, how. */
@@ -584,7 +582,7 @@ function renderFixes(report: CheckReport, c: Colors, project?: Project, shellCwd
         `    the site is probably not running this code yet. Deploy it, or check the URL is this project's.`,
     );
   }
-  const pad8 = "             ";
+  const pad8 = "              ";
   lost.forEach((ch, i) => {
     const gain = `+${ch.weight - ch.points}`;
     const meta = [ch.effort ? `~${ch.effort}` : "", ch.autoFix ? "auto-fix: npx agent-ready init" : ""].filter(Boolean).join(" · ");
@@ -596,7 +594,8 @@ function renderFixes(report: CheckReport, c: Colors, project?: Project, shellCwd
       const files = project && shellCwd ? ch.where.map((w) => displayPath(project, w, shellCwd)) : ch.where;
       out.push(`       ${c.dim("Where")}  ${files.join(", ")}`);
     }
-    out.push(`       ${c.dim("How  ")}  ${indent(ch.how ?? ch.fix ?? "", pad8)}`);
+    const how = (ch.how ?? ch.fix ?? "").split("\n").flatMap((l) => (looksLikeCode(l) ? [l] : wrap(l, 84)));
+    out.push(`       ${c.dim("How  ")}  ${how.join(`\n${pad8}`)}`);
   });
   return out;
 }
