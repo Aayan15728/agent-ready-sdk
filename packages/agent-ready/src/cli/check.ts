@@ -546,7 +546,7 @@ export function lostChecks(report: CheckReport): CheckResult[] {
     .sort((a, b) => b.weight - b.points - (a.weight - a.points) || CHECK_ORDER.indexOf(a.id) - CHECK_ORDER.indexOf(b.id));
 }
 
-function wrap(text: string, width: number): string[] {
+export function wrap(text: string, width: number): string[] {
   const out: string[] = [];
   let line = "";
   for (const word of text.split(/\s+/)) {
@@ -560,7 +560,7 @@ function wrap(text: string, width: number): string[] {
 }
 
 /** Snippet lines keep their layout; prose lines are wrapped. */
-function looksLikeCode(line: string): boolean {
+export function looksLikeCode(line: string): boolean {
   return /^\s|^[<{}"\]\[]|^(import|export|const|app\.|User-agent|Allow|Disallow|Content-Signal|Sitemap|Link):?|=>|;\s*$|^#|^- \[/.test(line);
 }
 

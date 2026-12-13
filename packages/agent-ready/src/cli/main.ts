@@ -1,6 +1,8 @@
 import { parseArgs } from "node:util";
 import { resolve } from "node:path";
 import { runCheckCommand, normalizeTargetUrl } from "./check.js";
+import { runAudit } from "./audit.js";
+import { hookInstalled, installHook, shortPath, uninstallHook } from "./hooks.js";
 import { runInit } from "./init.js";
 import { runPages } from "./pages.js";
 import { runSkill } from "./skill.js";
@@ -12,6 +14,8 @@ export const HELP = `agent-ready: make your site readable by AI agents
 
 Usage:
   agent-ready init [--yes] [--site-url <url>] [--cwd <dir>] [--no-robots] [--no-sitemap] [--skill]
+  agent-ready audit [--cwd <dir>] [--url <url>] [--no-live] [--json] [--min <score>]
+  agent-ready hooks install|uninstall|status [--cwd <dir>]
   agent-ready check <url> [--json] [--min <score>] [--report] [--cwd <dir>]
   agent-ready pages <url> [--dir agent] [--only /a,/b] [--force] [--check]
   agent-ready skill [--dir <dir>] [--print]
@@ -21,7 +25,13 @@ Commands:
   init     Set up agent-ready in a Next.js App Router project: installs the
            package, wraps next.config with withAgent() and adds one route file.
            Shows a diff and asks first (--yes skips the question, for scripts and
-           coding agents). Safe to re-run.
+           coding agents). Safe to re-run. Also adds the post-commit audit hook.
+  audit    Audit the project's code, no deploy needed (0-100): setup, siteUrl,
+           private pages left public, client-only pages, descriptions, JSON-LD,
+           sitemap, 404s. Adds the live checks when a dev server answers on
+           localhost:3000 (or --url). Shows the change since the last run.
+  hooks    Run the audit after every git commit (post-commit hook; works with
+           Husky). Never blocks a commit, writes nothing into the repo.
   check    Audit how readable a URL is for AI agents (0-100). Every lost point
            comes with what failed, why it matters, where the fix goes in your
            project (run it from the project folder) and how, biggest gain first.
@@ -35,15 +45,19 @@ Commands:
 
 Options:
   --yes, -y          init: apply without asking
-  --cwd <dir>        init, check: project directory (default: current directory)
+  --cwd <dir>        init, audit, hooks, check: project directory (default: current directory)
   --site-url <url>   init: public site URL (default: package.json homepage, else
                      the NEXT_PUBLIC_SITE_URL env var at build time)
   --no-install       init: don't install the package
   --no-robots        init: don't generate robots.txt (keep yours, or serve none)
   --no-sitemap       init: don't generate sitemap.xml or sitemap.md
+  --no-hooks         init: don't add the post-commit audit hook
   --skill            init: also write the coding-agent skill
-  --json             check: print machine-readable JSON
-  --min <score>      check: exit with code 1 if the score is below <score>
+  --url <url>        audit: dev server for the live checks (default: localhost:3000)
+  --no-live          audit: code checks only
+  --hook             audit: the short summary the git hook prints
+  --json             check, audit: print machine-readable JSON
+  --min <score>      check, audit: exit with code 1 if the score is below <score>
   --report           check: write report.md, scores.json and badge.svg to
                      .agent-ready/ and compare with the previous run
   --out <dir>        check: folder for --report (default: .agent-ready)
@@ -101,6 +115,7 @@ export async function main(argv: string[], deps: MainDeps = {}): Promise<number>
           "no-install": { type: "boolean" },
           "no-robots": { type: "boolean" },
           "no-sitemap": { type: "boolean" },
+          "no-hooks": { type: "boolean" },
           skill: { type: "boolean" },
           help: { type: "boolean", short: "h" },
         },
@@ -121,6 +136,7 @@ export async function main(argv: string[], deps: MainDeps = {}): Promise<number>
         skill: values.skill,
         robots: values["no-robots"] ? false : undefined,
         sitemap: values["no-sitemap"] ? false : undefined,
+        hooks: values["no-hooks"] ? false : undefined,
       },
       io,
     );
@@ -143,6 +159,100 @@ export async function main(argv: string[], deps: MainDeps = {}): Promise<number>
       return 0;
     }
     return runSkill({ cwd: resolve(io.cwd, values.cwd ?? "."), dir: values.dir, print: values.print }, io);
+  }
+
+  if (command === "audit") {
+    let values;
+    try {
+      ({ values } = parseArgs({
+        args: rest,
+        strict: true,
+        allowPositionals: false,
+        options: {
+          cwd: { type: "string" },
+          url: { type: "string" },
+          "no-live": { type: "boolean" },
+          hook: { type: "boolean" },
+          json: { type: "boolean" },
+          min: { type: "string" },
+          help: { type: "boolean", short: "h" },
+        },
+      }));
+    } catch (err) {
+      return usageError(io, (err as Error).message);
+    }
+    if (values.help) {
+      io.out(HELP);
+      return 0;
+    }
+    let min: number | undefined;
+    if (values.min !== undefined) {
+      min = Number(values.min);
+      if (!Number.isFinite(min) || min < 0 || min > 100) return usageError(io, "--min must be a number from 0 to 100");
+    }
+    if (values.url !== undefined) {
+      try {
+        normalizeTargetUrl(values.url);
+      } catch {
+        return usageError(io, `invalid URL: ${values.url}`);
+      }
+    }
+    return runAudit(
+      {
+        cwd: resolve(io.cwd, values.cwd ?? "."),
+        url: values.url,
+        live: !values["no-live"],
+        hook: values.hook,
+        json: values.json,
+        min,
+        // The hook stays fast: no headless browser after a commit.
+        loadPlaywright: values.hook ? async () => null : deps.loadPlaywright,
+      },
+      io,
+    );
+  }
+
+  if (command === "hooks") {
+    const [action, ...more] = rest;
+    let values;
+    try {
+      ({ values } = parseArgs({ args: more, strict: true, allowPositionals: false, options: { cwd: { type: "string" }, help: { type: "boolean", short: "h" } } }));
+    } catch (err) {
+      return usageError(io, (err as Error).message);
+    }
+    if (values.help || action === "--help" || action === "-h") {
+      io.out(HELP);
+      return 0;
+    }
+    const cwd = resolve(io.cwd, values.cwd ?? ".");
+    const c = createColors(io.color);
+    if (action === "install") {
+      const r = installHook(cwd);
+      if (r.status === "no-git") {
+        io.err(`${c.red("error")} ${cwd} is not in a git repository.\n`);
+        return 1;
+      }
+      io.out(
+        r.status === "unchanged"
+          ? `${c.green("✓")} the post-commit audit is already installed (${shortPath(cwd, r.file)})\n`
+          : `${c.green("✓")} ${r.status} the post-commit audit in ${shortPath(cwd, r.file)}: every commit now prints the agent-readiness score and the next fixes.\n`,
+      );
+      return 0;
+    }
+    if (action === "uninstall") {
+      const r = uninstallHook(cwd);
+      if (r.status === "no-git") {
+        io.err(`${c.red("error")} ${cwd} is not in a git repository.\n`);
+        return 1;
+      }
+      io.out(r.status === "removed" ? `${c.green("✓")} removed the post-commit audit from ${shortPath(cwd, r.file)}\n` : "The post-commit audit is not installed.\n");
+      return 0;
+    }
+    if (action === "status" || action === undefined) {
+      io.out(hookInstalled(cwd) ? "The post-commit audit is installed.\n" : "The post-commit audit is not installed. Add it with: npx agent-ready hooks install\n");
+      return 0;
+    }
+    return usageError(io, `unknown hooks action "${action}" (install, uninstall or status)`);
   }
 
   if (command === "check") {

@@ -21,6 +21,14 @@ npx agent-ready@latest check https://THEIR-DOMAIN --report
 
 This writes `.agent-ready/report.md`, `scores.json` and `badge.svg`. The next `--report` run compares with it.
 
+Also take the code baseline. It needs no running site and finds what a live scan can't see coming: private
+pages missing from `exclude`, `"use client"` pages, a localhost siteUrl, pages without a description,
+dynamic pages that never call `notFound()`:
+
+```bash
+npx agent-ready@latest audit --no-live
+```
+
 ## 2. Ask only what you can't find out
 
 Read package.json, next.config and the app folder first. Then ask the user, in one message, only for what
@@ -43,7 +51,8 @@ npx agent-ready@latest init --yes --site-url https://THEIR-DOMAIN
 
 It installs the package, wraps next.config with `withAgent()` and creates one file,
 `app/agent-ready/[[...path]]/route.ts` (or under `src/app`). Add `--no-robots` or `--no-sitemap` if the user
-doesn't want those generated. Without a known URL, omit `--site-url`: the config reads `NEXT_PUBLIC_SITE_URL`.
+doesn't want those generated, `--no-hooks` if they don't want the post-commit audit hook. Without a known URL,
+omit `--site-url`: the config reads `NEXT_PUBLIC_SITE_URL`.
 
 If init can't edit next.config (a function config, say), wrap it by hand and create the route file:
 
@@ -99,9 +108,12 @@ Apply the answers from step 2. Only `siteUrl` is required.
 With the dev server (or `next start`) running, from the project folder:
 
 ```bash
+npx agent-ready audit                     # code checks + live checks on localhost:3000
 npx agent-ready check http://localhost:3000 --report
 curl -H "Accept: text/markdown" http://localhost:3000/
 ```
+
+If `audit` says the dev server isn't running this code, restart it: it was started before the setup.
 
 Every lost point lists What, Why, Where (a file in this project) and How (a snippet), biggest gain first.
 Fix them in that order. Items marked auto-fix are handled by `init`; JSON-LD, server rendering and real 404s
@@ -121,7 +133,8 @@ Set `markdown: { dir: "agent" }`, keep the facts identical to the HTML page, and
 
 Tell the user: the score before and after (from `.agent-ready/report.md`), the files you changed, what is
 now served (`/llms.txt`, `/sitemap.md`, `/mcp`...), what's left that needs their decision, and how to turn
-any part off. Suggest `npx agent-ready check <url> --min 80` in CI.
+any part off. Mention that `init` added a git post-commit hook: every commit prints the code score and the next
+fix (`npx agent-ready hooks uninstall` removes it). Suggest `npx agent-ready check <url> --min 80` in CI.
 
 ## Gotchas
 

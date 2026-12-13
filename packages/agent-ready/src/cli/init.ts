@@ -5,6 +5,7 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { unifiedDiff } from "./diff.js";
 import { createColors, type CliIo } from "./io.js";
 import { writeSkill } from "./skill.js";
+import { installHook, shortPath } from "./hooks.js";
 import {
   NEXT_CONFIG_FILES,
   manualWrapInstructions,
@@ -24,6 +25,8 @@ export interface InitOptions {
   robots?: boolean;
   /** false: don't generate sitemap.xml / sitemap.md (--no-sitemap). */
   sitemap?: boolean;
+  /** false: don't add the post-commit audit hook (--no-hooks). */
+  hooks?: boolean;
 }
 
 export interface PlannedChange {
@@ -367,6 +370,12 @@ async function finish(plan: InitPlan, opts: InitOptions, io: CliIo): Promise<voi
       io.out(`${c.green("✓")} installed agent-ready\n`);
     } else {
       io.out(`${c.yellow("warning")} "${cmd}" failed; run it yourself.\n`);
+    }
+  }
+  if (opts.hooks !== false) {
+    const r = installHook(plan.root);
+    if (r.status === "installed" || r.status === "updated") {
+      io.out(`${c.green("✓")} added the git post-commit hook: every commit prints the agent-readiness score and the next fixes ${c.dim(`(${shortPath(plan.root, r.file)}; remove with npx agent-ready hooks uninstall)`)}\n`);
     }
   }
   if (opts.skill) {

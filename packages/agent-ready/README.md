@@ -18,6 +18,7 @@
 <p align="center">
   <a href="#quickstart">Quickstart</a> ·
   <a href="#audit-any-site">Audit</a> ·
+  <a href="#audit-after-every-commit">Commit audit</a> ·
   <a href="#options">Options</a> ·
   <a href="#let-your-coding-agent-do-it">Agent skill</a> ·
   <a href="#how-it-compares">Compare</a>
@@ -43,6 +44,7 @@ curl https://your-site.com/llms.txt                             # generated from
 - **A read-only MCP server**, so agents can list, search and read your pages as tools
 - **Discovery files** scanners check: Agent Skills index, ARD catalog, RFC 9727 API catalog, OpenAPI, MCP server card
 - **An audit** that scores any URL and says what failed, why, which file to change and how
+- **A code audit after every commit**: a git hook prints your score, the change and the next fix, before you deploy
 - **A skill** so Claude Code, Cursor or Codex can set all of it up for you
 
 Everything is on by default, everything can be turned off, and files your project already has (`robots.txt`, `llms.txt`, `sitemap.xml`, `/mcp`) are left alone.
@@ -74,6 +76,8 @@ export { GET, POST, OPTIONS } from "agent-ready/next/route";
 ```
 
 In scripts and CI: `npx agent-ready init --yes --site-url https://your-site.com`. Add `--no-robots` or `--no-sitemap` to skip those files.
+
+`init` also adds a git post-commit hook, so every commit shows your score ([below](#audit-after-every-commit)). `--no-hooks` skips it.
 
 ### Express and other Node.js servers
 
@@ -142,6 +146,38 @@ npx agent-ready check https://your-site.com --json --min 80  # for CI
 Exit codes: `0` ok, `1` below `--min`, `2` the URL could not be fetched.
 
 </details>
+
+## Audit after every commit
+
+`check` needs a running site. `audit` reads your code, so it catches problems before you deploy:
+
+```bash
+npx agent-ready audit            # the code audit, plus live checks if localhost:3000 answers
+npx agent-ready hooks install    # run it after every commit (init does this for you)
+```
+
+After each commit you get a few lines, never a blocked commit:
+
+```
+agent-ready  code 67/100 (+7)  ·  live 91/100 (no change) localhost:3000
+  +15  Private pages excluded: not excluded: /settings/billing → next.config.ts
+  +10  Page descriptions: 3/7 pages have their own description → app/pricing/page.tsx
+   +5  404 page: 1 dynamic page never calls notFound() → app/blog/[slug]/page.tsx
+  details and fixes: npx agent-ready audit
+```
+
+| Code check | Points | Catches |
+| --- | --- | --- |
+| agent-ready is set up | 25 | `withAgent()` in `next.config`, the route file exporting `POST` (Node: `agentReady()` in your server) |
+| Private pages excluded | 15 | `/dashboard`, `/settings`, `/admin`, `/checkout`... pages missing from `exclude` (route groups handled) |
+| Pages render on the server | 15 | `"use client"` pages, whose markdown comes out empty |
+| Production siteUrl | 10 | A `localhost` siteUrl, or an env var no production env file sets |
+| Page descriptions | 10 | Pages without `metadata.description`, which llms.txt and sitemap.md use |
+| JSON-LD structured data | 10 | No `application/ld+json` anywhere in the app or components |
+| Sitemap | 10 | No `app/sitemap.ts` (the generated one, from a crawl, gets 7) |
+| 404 page | 5 | No `not-found.tsx`, dynamic pages that never call `notFound()` |
+
+The full `audit` lists every fix with what, why, where and how. If the code is set up but your dev server answers without it, it tells you to restart the server instead of listing every check. The last scores live in `.git/agent-ready/`, so the hook never touches your working tree. It works with Husky (`.husky/post-commit`) and keeps whatever your hook already runs. `--json` and `--min 80` make it a CI gate. Remove the hook with `npx agent-ready hooks uninstall`.
 
 ## Dual pages: HTML for people, markdown for agents
 
@@ -233,6 +269,7 @@ Most agent-readiness projects either **scan** a site or **tell a coding agent** 
 | Audit with what / why / where / how | ✅ names your files | Fix hints per check | ✅ for repo readiness | — | Fix + verify command per check |
 | Works on localhost and in CI, no account | ✅ | ❌ API key | ✅ | ✅ | ✅ |
 | Report files, badge, run-to-run diff | ✅ | ❌ | ✅ | ❌ | JSON, HTML, markdown reports |
+| Audits your code before deploy, after every commit | ✅ git hook | ❌ | ✅ repo readiness | ❌ | ❌ |
 | Setup | `npx agent-ready init` | API key + code | Install skill | Install skill, agent edits code | `npx` |
 
 The scanner and the codebase skills are good companions: use agent-readiness-cli for its 140+ extra checks, and agent-ready-skill to get your repo ready for coding agents. agent-ready is the part that makes the site itself pass.

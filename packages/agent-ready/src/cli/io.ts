@@ -55,6 +55,11 @@ export function stripAnsi(s: string): string {
 }
 
 export async function createProcessIo(): Promise<CliIo> {
+  // Output piped into `head` and closed early: stop quietly instead of crashing.
+  process.stdout.on("error", (err: NodeJS.ErrnoException) => {
+    if (err.code === "EPIPE") process.exit(0);
+    throw err;
+  });
   return {
     out: (t) => void process.stdout.write(t),
     err: (t) => void process.stderr.write(t),
