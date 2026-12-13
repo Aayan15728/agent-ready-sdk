@@ -19,4 +19,5 @@ export default withAgent(nextConfig, {
     dir: "agent", // hand-written markdown: agent/pricing.md replaces the converted /pricing
   },
   apiCatalog: true,
+  preview: true, // /agent-ready/.preview (on in dev by default; forced on for this demo)
 });

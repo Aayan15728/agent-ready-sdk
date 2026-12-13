@@ -18,18 +18,18 @@ describe("scoring", () => {
 
   it("skipped checks are removed from the denominator", () => {
     const checks = CHECK_ORDER.map((id) => (id === "ssr-ratio" ? result(id, "skip", "n/a") : result(id, 1, "ok")));
-    expect(computeScore(checks)).toEqual({ score: 100, earned: 90, possible: 90 });
+    expect(computeScore(checks)).toEqual({ score: 100, earned: 92, possible: 92 });
 
     const half = CHECK_ORDER.map((id) =>
       id === "ssr-ratio" ? result(id, "skip", "n/a") : id === "markdown-accept" ? result(id, 0, "no") : result(id, 1, "ok"),
     );
-    // 65 of 90 → 72
-    expect(computeScore(half).score).toBe(72);
+    // 72 of 92 → 78
+    expect(computeScore(half).score).toBe(78);
   });
 
   it("partial results round points and derive status", () => {
     const r = result("robots", 6 / 7, "blocks GPTBot", { fix: "allow it" });
-    expect(r.points).toBe(13);
+    expect(r.points).toBe(9);
     expect(r.status).toBe("warn");
     expect(r.fix).toBe("allow it");
     expect(result("robots", 1, "ok", { fix: "unused" }).fix).toBeUndefined();

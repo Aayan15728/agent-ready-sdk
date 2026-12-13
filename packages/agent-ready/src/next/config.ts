@@ -61,6 +61,8 @@ function normalizeResolved(o: AgentReadyOptions & { siteUrl: string; exclude: st
     apiCatalog: o.apiCatalog ?? false,
     llmsTxt: o.llmsTxt ?? true,
     siteName: (o.siteName ?? "").trim() || new URL(o.siteUrl).host,
+    cacheTtl: typeof o.cacheTtl === "number" && Number.isFinite(o.cacheTtl) && o.cacheTtl >= 0 ? Math.floor(o.cacheTtl) : 60,
+    preview: typeof o.preview === "boolean" ? o.preview : null,
   };
 }
 

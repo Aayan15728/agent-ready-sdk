@@ -172,13 +172,9 @@ async function checkLlmsTxt(origin: string, o: Required<Omit<CheckOptions, "load
   }
 }
 
-async function checkRobots(
-  origin: string,
-  path: string,
-  o: Required<Omit<CheckOptions, "loadPlaywright">>,
-): Promise<CheckResult> {
+async function checkRobots(path: string, robots: Promise<Fetched>): Promise<CheckResult> {
   try {
-    const r = await get(`${origin}/robots.txt`, "text/plain, */*;q=0.8", o);
+    const r = await robots;
     if (r.status === 404 || r.status === 410) return result("robots", 1, "no robots.txt (all crawlers allowed)");
     if (r.status >= 500) {
       return result("robots", 0, `robots.txt returned HTTP ${r.status}; crawlers treat that as "disallow all"`, {
@@ -251,6 +247,114 @@ async function checkSsrRatio(
   });
 }
 
+type Opts = Required<Omit<CheckOptions, "loadPlaywright">>;
+
+/** Run a fetch, turning network errors into `null` so one flaky URL never aborts the whole report. */
+async function tryGet(url: string, accept: string, o: Opts): Promise<Fetched | null> {
+  try {
+    return await get(url, accept, o);
+  } catch {
+    return null;
+  }
+}
+
+function hasLinkRel(link: string | null, rel: string): boolean {
+  if (!link) return false;
+  return link.split(/,(?=\s*<)/).some((part) => new RegExp(`;\\s*rel="?[^";]*\\b${rel}\\b`, "i").test(part));
+}
+
+async function checkMarkdownHeaders(url: string, o: Opts): Promise<CheckResult> {
+  const fix =
+    "Send `Vary: Accept` and `Link: <page-url>; rel=\"canonical\"` with markdown responses so caches and search engines don't mix up the two versions (agent-ready does this).";
+  const r = await tryGet(url, "text/markdown", o);
+  if (!r) return result("markdown-headers", "skip", "skipped: markdown request failed");
+  if (!r.ok || !(isMarkdownContentType(r.contentType) || looksLikeMarkdown(r.body))) {
+    return result("markdown-headers", 0, "no markdown response to inspect", { fix });
+  }
+  const vary = /\baccept\b/i.test(r.headers.get("vary") ?? "");
+  const canonical = hasLinkRel(r.headers.get("link"), "canonical");
+  const tokens = r.headers.get("x-markdown-tokens");
+  const data = { vary, canonical, tokens: tokens ? Number(tokens) : null };
+  const extra = tokens ? `, ~${tokens} tokens` : "";
+  if (vary && canonical) return result("markdown-headers", 1, `Vary: Accept + canonical Link${extra}`, { data });
+  const missing = [vary ? "" : "Vary: Accept", canonical ? "" : "canonical Link"].filter(Boolean).join(" and ");
+  return result("markdown-headers", vary || canonical ? 0.5 : 0, `missing ${missing}`, { fix, data });
+}
+
+const CONTENT_SIGNAL_RE = /^\s*content-signal\s*:\s*(.+)$/im;
+
+async function checkContentSignal(main: Fetched, robots: Promise<Fetched>): Promise<CheckResult> {
+  const fix =
+    "Declare AI usage terms with a Content-Signal line in robots.txt, e.g. `Content-Signal: search=yes, ai-input=yes, ai-train=no` (agent-ready: contentSignals).";
+  const header = main.headers.get("content-signal");
+  let fromRobots: string | undefined;
+  try {
+    const r = await robots;
+    if (r.ok && !looksLikeHtml(r.body)) fromRobots = CONTENT_SIGNAL_RE.exec(r.body)?.[1]?.trim();
+  } catch {
+    /* robots.txt unreachable: fall back to the header */
+  }
+  const value = fromRobots ?? header ?? undefined;
+  if (!value) return result("content-signal", 0, "no Content-Signal in robots.txt or response headers", { fix });
+  const where = fromRobots ? "robots.txt" : "header";
+  const known = /\b(search|ai-input|ai-train)\s*=\s*(yes|no)\b/i.test(value);
+  if (!known) return result("content-signal", 0.5, `${where}: "${value}" has no search/ai-input/ai-train=yes|no`, { fix });
+  return result("content-signal", 1, `${where}: ${value}`, { data: { value, where } });
+}
+
+async function checkSitemap(origin: string, o: Opts): Promise<CheckResult> {
+  const fix = "Publish /sitemap.xml (Next.js: app/sitemap.ts); agent-ready also serves /sitemap.md for agents.";
+  const [xml, md] = await Promise.all([
+    tryGet(`${origin}/sitemap.xml`, "application/xml, text/xml;q=0.9, */*;q=0.5", o),
+    tryGet(`${origin}/sitemap.md`, "text/markdown, text/plain;q=0.9", o),
+  ]);
+  const found: string[] = [];
+  let urls = 0;
+  if (xml?.ok && /<(urlset|sitemapindex)\b/i.test(xml.body)) {
+    found.push("sitemap.xml");
+    urls = (xml.body.match(/<loc>/gi) ?? []).length;
+  }
+  if (md?.ok && !looksLikeHtml(md.body) && /\]\(/.test(md.body)) found.push("sitemap.md");
+  if (found.length === 0) return result("sitemap", 0, "no /sitemap.xml or /sitemap.md", { fix });
+  const count = urls ? ` (${urls} URL${urls === 1 ? "" : "s"})` : "";
+  return result("sitemap", 1, `${found.join(" + ")}${count}`, { data: { found, urls } });
+}
+
+async function checkNotFound(origin: string, o: Opts): Promise<CheckResult> {
+  const probe = `/agent-ready-probe-${Math.random().toString(36).slice(2, 10)}`;
+  const r = await tryGet(`${origin}${probe}`, "text/html,*/*;q=0.8", o);
+  if (!r) return result("not-found", "skip", "skipped: probe request failed");
+  const data = { probe, status: r.status };
+  if (r.status === 404 || r.status === 410) return result("not-found", 1, `${probe} → HTTP ${r.status}`, { data });
+  if (r.ok) {
+    return result("not-found", 0, `${probe} → HTTP ${r.status} (soft 404)`, {
+      fix: "Return a real 404 for unknown URLs (Next.js: notFound()); agents index soft-404 pages as content.",
+      data,
+    });
+  }
+  return result("not-found", 0.5, `${probe} → HTTP ${r.status}`, { fix: "Unknown URLs should return 404, not an error.", data });
+}
+
+async function checkAgentSkills(origin: string, o: Opts): Promise<CheckResult> {
+  const fix =
+    "Publish an Agent Skills index at /.well-known/agent-skills/index.json (agent-ready: discovery, on by default).";
+  const r = await tryGet(`${origin}/.well-known/agent-skills/index.json`, "application/json", o);
+  if (!r) return result("agent-skills", "skip", "skipped: request failed");
+  if (!r.ok) return result("agent-skills", 0, `HTTP ${r.status}`, { fix });
+  let json: { skills?: { name?: string }[] };
+  try {
+    json = JSON.parse(r.body) as typeof json;
+  } catch {
+    return result("agent-skills", 0, "index.json is not JSON", { fix });
+  }
+  const skills = Array.isArray(json.skills) ? json.skills : [];
+  if (skills.length === 0) return result("agent-skills", 0.5, "index has no skills", { fix });
+  const names = skills.map((sk) => sk.name).filter(Boolean).slice(0, 3).join(", ");
+  return result("agent-skills", 1, `${skills.length} skill${skills.length === 1 ? "" : "s"} (${names})`, {
+    data: { count: skills.length },
+  });
+}
+
 /** Run every check against `input`. Throws MainUrlError when the page itself cannot be fetched. */
 export async function runChecks(input: string, opts: CheckOptions = {}): Promise<CheckReport> {
   const o = { timeout: opts.timeout ?? 10000, userAgent: opts.userAgent ?? defaultUserAgent() };
@@ -271,14 +375,21 @@ export async function runChecks(input: string, opts: CheckOptions = {}): Promise
   const final = new URL(finalUrl);
   const html = main.body;
 
+  const robots = get(`${final.origin}/robots.txt`, "text/plain, */*;q=0.8", o);
+  robots.catch(() => undefined);
   const checks = await Promise.all([
     checkMarkdownAccept(finalUrl, o),
     checkMarkdownSuffix(finalUrl, o),
     checkLlmsTxt(final.origin, o),
-    checkRobots(final.origin, final.pathname + final.search, o),
+    checkRobots(final.pathname + final.search, robots),
     Promise.resolve(checkJsonLd(html)),
     Promise.resolve(checkMarkdownLink(html, main.headers)),
     checkSsrRatio(finalUrl, html, o, opts.loadPlaywright ?? defaultLoader),
+    checkMarkdownHeaders(finalUrl, o),
+    checkContentSignal(main, robots),
+    checkSitemap(final.origin, o),
+    checkNotFound(final.origin, o),
+    checkAgentSkills(final.origin, o),
   ]);
   checks.sort((a, b) => CHECK_ORDER.indexOf(a.id) - CHECK_ORDER.indexOf(b.id));
   const score = computeScore(checks);

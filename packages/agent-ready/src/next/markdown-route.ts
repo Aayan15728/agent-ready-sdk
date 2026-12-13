@@ -13,6 +13,8 @@ import { CACHE_CONTROL, MD_SUFFIX_FLAG, isExcluded, readBasePath, readRuntimeCon
 import { acceptPreference, fetchSameOrigin } from "./http.js";
 import { isResourceKind, readOverride, serveResource, signalHeaders } from "./resources.js";
 import { RESOURCE_SEGMENT, SUFFIX_SEGMENT } from "./types.js";
+import { cachedResponse, etagFor, ms, sharedCache } from "./cache.js";
+import { servePreview } from "./preview.js";
 
 export type MarkdownRouteParams = { path?: string[] | string };
 export interface MarkdownRouteContext {
@@ -29,6 +31,9 @@ export async function GET(request: Request, context?: MarkdownRouteContext): Pro
   const params = (await context?.params) ?? {};
 
   const segments = params.path === undefined ? [] : typeof params.path === "string" ? params.path.split("/") : params.path;
+
+  // Preview page (development by default): /agent-ready/.preview
+  if (segments[0] === ".preview" && segments.length === 1) return servePreview(request, config);
 
   // Generated resources (robots.txt, sitemap.md, /.well-known/*): /agent-ready/.resource/<kind>
   if (segments[0] === RESOURCE_SEGMENT) {
@@ -52,6 +57,16 @@ export async function GET(request: Request, context?: MarkdownRouteContext): Pro
   const target = new URL(`${basePath}${path}${query ? `?${query}` : ""}`, requestUrl.origin);
   if (target.origin !== requestUrl.origin || target.pathname !== `${basePath}${path}`) return notFound();
 
+  const t0 = performance.now();
+  const cache = sharedCache(config.cacheTtl);
+  const cacheKey = `md:${basePath}${path}?${query}|${request.headers.get("accept-language") ?? ""}`;
+  // `agent-ready pages` asks for the converted version even when a hand-written file exists.
+  const forceConverted = request.headers.get("x-agent-ready-source") === "converted";
+  if (wantMarkdown && !forceConverted) {
+    const hit = cache.get(cacheKey);
+    if (hit) return cachedResponse(request, hit, `cache;desc="hit", total;dur=${ms(t0)}`);
+  }
+
   const canonical = `${config.siteUrl}${path === "/" ? "/" : path}`;
   const markdownHeaders = (markdown: string): Record<string, string> => ({
     "Content-Type": MARKDOWN_TYPE,
@@ -64,12 +79,18 @@ export async function GET(request: Request, context?: MarkdownRouteContext): Pro
   });
 
   // A hand-written markdown file (markdown.dir) replaces the converted version for this page.
-  if (wantMarkdown) {
+  if (wantMarkdown && !forceConverted) {
     const override = await readOverride(config, path);
-    if (override !== null) return new Response(override, { status: 200, headers: markdownHeaders(override) });
+    if (override !== null) {
+      const entry = { body: override, headers: { ...markdownHeaders(override), "X-Markdown-Source": "hand-written" }, etag: etagFor(override) };
+      cache.set(cacheKey, entry);
+      return cachedResponse(request, entry, `override;desc="hand-written", total;dur=${ms(t0)}`);
+    }
   }
 
+  const tFetch = performance.now();
   const page = await fetchSameOrigin(target, requestUrl.origin, "text/html");
+  const fetchMs = ms(tFetch);
 
   if (!wantMarkdown) {
     // The client asked for markdown but prefers HTML (q-values): hand back the HTML page unchanged.
@@ -82,8 +103,12 @@ export async function GET(request: Request, context?: MarkdownRouteContext): Pro
 
   if (!page || !page.isHtml) return notFound();
 
+  const tConvert = performance.now();
   const { markdown } = htmlToMarkdown(page.body, { url: canonical });
-  return new Response(markdown, { status: 200, headers: markdownHeaders(markdown) });
+  const convertMs = ms(tConvert);
+  const entry = { body: markdown, headers: { ...markdownHeaders(markdown), "X-Markdown-Source": "converted" }, etag: etagFor(markdown) };
+  if (!forceConverted) cache.set(cacheKey, entry);
+  return cachedResponse(request, entry, `fetch;dur=${fetchMs}, convert;dur=${convertMs}, total;dur=${ms(t0)}`);
 }
 
 /**

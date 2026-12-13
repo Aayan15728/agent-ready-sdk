@@ -9,7 +9,8 @@
  */
 import { buildLlmsTxt, extractMeta, htmlToMarkdown, parseSitemap, type LlmsPage } from "../core/index.js";
 import { isExcluded, readBasePath, readRuntimeConfig } from "./config.js";
-import { fetchSameOrigin, mapLimit, textResponse } from "./http.js";
+import { fetchSameOrigin, mapLimit } from "./http.js";
+import { cachedText } from "./cache.js";
 import type { ResolvedAgentReadyOptions } from "./types.js";
 
 export interface LlmsTxtOptions {
@@ -33,6 +34,7 @@ const TEXT_TYPE = "text/plain; charset=utf-8";
 export function llmsTxt(options: LlmsTxtOptions): RouteHandler {
   return async function GET(request: Request): Promise<Response> {
     const ctx = context(request);
+    return cachedText(request, `llms:${JSON.stringify(options)}`, ctx.config.cacheTtl, async () => {
     const paths = await resolvePaths(ctx, options.routes);
     const pages = await mapLimit(paths, CONCURRENCY, async (path): Promise<LlmsPage | null> => {
       const html = await fetchHtml(ctx, path);
@@ -47,7 +49,8 @@ export function llmsTxt(options: LlmsTxtOptions): RouteHandler {
       pages: pages.filter((p): p is LlmsPage => p !== null),
       markdownLinks: true,
     });
-    return textResponse(body, TEXT_TYPE);
+    return { body, headers: { "Content-Type": TEXT_TYPE } };
+    });
   };
 }
 
@@ -55,6 +58,7 @@ export function llmsFullTxt(options: LlmsFullTxtOptions): RouteHandler {
   const limit = Math.max(0, Math.floor(options.limit ?? 50));
   return async function GET(request: Request): Promise<Response> {
     const ctx = context(request);
+    return cachedText(request, `llms-full:${limit}:${JSON.stringify(options)}`, ctx.config.cacheTtl, async () => {
     const paths = (await resolvePaths(ctx, options.routes)).slice(0, limit);
     const docs = await mapLimit(paths, CONCURRENCY, async (path) => {
       const html = await fetchHtml(ctx, path);
@@ -63,7 +67,8 @@ export function llmsFullTxt(options: LlmsFullTxtOptions): RouteHandler {
     });
     const header = [`# ${options.title}`, options.description ? `> ${options.description}` : ""].filter(Boolean).join("\n\n");
     const body = [header, ...docs.filter((d): d is string => !!d)].join("\n\n---\n\n");
-    return textResponse(`${body}\n`, TEXT_TYPE);
+    return { body: `${body}\n`, headers: { "Content-Type": TEXT_TYPE } };
+    });
   };
 }
 

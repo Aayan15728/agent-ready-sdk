@@ -53,6 +53,16 @@ export interface AgentReadyOptions {
   llmsTxt?: boolean;
   /** Name used in the generated skill and catalog. Defaults to the siteUrl host. */
   siteName?: string;
+  /**
+   * Seconds generated markdown and text files stay in this server's memory. Repeat requests skip the
+   * page fetch and conversion. 0 turns it off. Default 60. (CDN caching uses s-maxage on top of this.)
+   */
+  cacheTtl?: number;
+  /**
+   * The preview page at /agent-ready/.preview: every page's HTML and markdown side by side.
+   * Default: on in development, off in production.
+   */
+  preview?: boolean;
 }
 
 export type AiBotStance = "allow" | "disallow";
@@ -70,6 +80,8 @@ export interface ResolvedAgentReadyOptions {
   apiCatalog: boolean;
   llmsTxt: boolean;
   siteName: string;
+  cacheTtl: number;
+  preview: boolean | null;
 }
 
 /** Internal route the rewrites point to. App Router folder: app/agent-ready/[[...path]]/route.ts

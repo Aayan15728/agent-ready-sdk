@@ -18,7 +18,15 @@ function goodSite(): Server {
     const origin = `http://${req.headers.host}`;
     if (url.pathname === "/robots.txt") {
       res.writeHead(200, { "content-type": "text/plain" });
-      return res.end("User-agent: *\nDisallow: /admin\n\nUser-agent: GPTBot\nAllow: /\n");
+      return res.end("User-agent: *\nDisallow: /admin\nContent-Signal: search=yes, ai-input=yes, ai-train=no\n\nUser-agent: GPTBot\nAllow: /\n");
+    }
+    if (url.pathname === "/sitemap.xml") {
+      res.writeHead(200, { "content-type": "application/xml" });
+      return res.end(`<?xml version="1.0"?><urlset><url><loc>${origin}/</loc></url></urlset>`);
+    }
+    if (url.pathname === "/.well-known/agent-skills/index.json") {
+      res.writeHead(200, { "content-type": "application/json" });
+      return res.end(JSON.stringify({ skills: [{ name: "read-good-site", type: "skill-md", url: "/s/SKILL.md" }] }));
     }
     if (url.pathname === "/llms.txt") {
       res.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
@@ -31,7 +39,12 @@ function goodSite(): Server {
     }
     if (url.pathname === "/") {
       if (accept.includes("text/markdown")) {
-        res.writeHead(200, { "content-type": "text/markdown; charset=utf-8", vary: "Accept" });
+        res.writeHead(200, {
+          "content-type": "text/markdown; charset=utf-8",
+          vary: "Accept",
+          link: `<${origin}/>; rel="canonical"`,
+          "x-markdown-tokens": "12",
+        });
         return res.end(markdown);
       }
       res.writeHead(200, {
@@ -119,7 +132,7 @@ describe("check against a good site", () => {
     expect(byId(report.checks, "json-ld").detail).toContain("WebSite");
     expect(byId(report.checks, "markdown-link").detail).toContain("Link header");
     expect(report.score).toBe(100);
-    expect(report.possible).toBe(90);
+    expect(report.possible).toBe(92);
   });
 
   it("measures the server-rendered ratio with Playwright when available", async (ctx) => {
@@ -136,8 +149,8 @@ describe("check against a good site", () => {
     const code = await main(["check", goodUrl, "--min", "90"], { io, loadPlaywright: noPlaywright });
     expect(code).toBe(0);
     const out = io.text();
-    expect(out).toMatch(/✓ Markdown via Accept header\s+25\/25\s+served as text\/markdown/);
-    expect(out).toMatch(/– Server-rendered content\s+–\/10\s+skipped: Playwright not installed/);
+    expect(out).toMatch(/✓ Markdown via Accept header\s+20\/20\s+served as text\/markdown/);
+    expect(out).toMatch(/– Server-rendered content\s+–\/8\s+skipped: Playwright not installed/);
     expect(out).toContain("Score 100/100");
     expect(out).not.toContain("Lost points");
   });
@@ -154,9 +167,14 @@ describe("check against a bad site", () => {
     const robots = byId(report.checks, "robots");
     expect(robots.status).toBe("warn");
     expect(robots.data?.blocked).toEqual(["GPTBot"]);
-    expect(robots.points).toBe(13);
-    // 13 of 90 points
-    expect(report.score).toBe(14);
+    expect(robots.points).toBe(9);
+    expect(byId(report.checks, "not-found").detail).toContain("soft 404");
+    expect(byId(report.checks, "sitemap").status).toBe("fail");
+    expect(byId(report.checks, "agent-skills").status).toBe("fail");
+    expect(byId(report.checks, "content-signal").status).toBe("fail");
+    expect(byId(report.checks, "markdown-headers").status).toBe("fail");
+    // 9 of 92 points
+    expect(report.score).toBe(10);
   });
 
   it("warns about JS-only content with Playwright when available", async (ctx) => {
@@ -167,7 +185,7 @@ describe("check against a bad site", () => {
     expect(ssr.points).toBe(0);
     expect(ssr.data?.ratio).toBe(0);
     expect(report.possible).toBe(100);
-    expect(report.score).toBe(13);
+    expect(report.score).toBe(9);
   }, 60000);
 
   it("--min exits 1, and lists one reason per lost point", async () => {
@@ -175,10 +193,10 @@ describe("check against a bad site", () => {
     expect(await main(["check", badUrl, "--min", "50"], { io, loadPlaywright: noPlaywright })).toBe(1);
     const out = io.text();
     expect(out).toContain("below --min 50");
-    expect(out).toMatch(/✗ robots\.txt allows AI bots\s+13\/15\s+blocks GPTBot/);
+    expect(out).toMatch(/✗ robots\.txt allows AI bots\s+9\/10\s+blocks GPTBot/);
     expect(out).toContain("Lost points:");
-    expect(out).toContain("-25  Markdown via Accept header:");
-    expect(out).toContain("-2  robots.txt allows AI bots: Allow GPTBot");
+    expect(out).toContain("-20  Markdown via Accept header:");
+    expect(out).toContain("-1  robots.txt allows AI bots: Allow GPTBot");
     // Exit 0 without --min.
     expect(await main(["check", badUrl], { io: createTestIo(), loadPlaywright: noPlaywright })).toBe(0);
   });
@@ -192,7 +210,7 @@ describe("check against a bad site", () => {
       min: number;
       checks: { id: string; status: string; points: number; weight: number; detail: string }[];
     };
-    expect(json.score).toBe(14);
+    expect(json.score).toBe(10);
     expect(json.passed).toBe(true);
     expect(json.min).toBe(10);
     expect(json.checks.map((c) => c.id)).toEqual([
@@ -203,6 +221,11 @@ describe("check against a bad site", () => {
       "json-ld",
       "markdown-link",
       "ssr-ratio",
+      "markdown-headers",
+      "content-signal",
+      "sitemap",
+      "not-found",
+      "agent-skills",
     ]);
   });
 });

@@ -20,7 +20,8 @@ curl https://your-site.com/pricing.md                          # same markdown
 | --- | --- | --- |
 | Markdown for every page (content negotiation) | `Accept: text/markdown` on any URL | on |
 | Markdown for every page (suffix) | `/page.md`, `/index.md` for the home page | on |
-| Hand-written markdown for chosen pages | `markdown.dir` | off |
+| Hand-written markdown for chosen pages, with drift checks | `markdown.dir` + `npx agent-ready pages` | off |
+| Preview of what agents get, next to each page | `/agent-ready/.preview` | dev only |
 | llms.txt and llms-full.txt | `/llms.txt`, `/llms-full.txt` | added by `init` |
 | Markdown sitemap | `/sitemap.md` | on |
 | Discovery links on every page | `Link: rel="alternate"`, `rel="describedby"` | on |
@@ -31,7 +32,7 @@ curl https://your-site.com/pricing.md                          # same markdown
 | RFC 9727 API catalog + OpenAPI for the read-only markdown endpoints | `/.well-known/api-catalog`, `/.well-known/openapi.json` | off |
 | Readiness check for any URL | `npx agent-ready check <url>` | |
 
-Markdown responses carry YAML frontmatter (title, description, url), `Vary: Accept`, `Link: rel="canonical"` back to the HTML page, an `x-markdown-tokens` estimate and CDN cache headers.
+Markdown responses carry YAML frontmatter (title, description, url), `Vary: Accept`, `Link: rel="canonical"` back to the HTML page, an `x-markdown-tokens` estimate, CDN cache headers and an `ETag` (repeat requests get `304 Not Modified`).
 
 ## Setup
 
@@ -78,7 +79,21 @@ withAgent(nextConfig, {
 });
 ```
 
-With `dir`, a file at `agent/<path>.md` (`agent/index.md` for the home page) is served as is. Pages without a file keep the converted markdown. Keep hand-written files in sync with the HTML page: agents should get the same facts people do.
+With `dir`, a file at `agent/<path>.md` (`agent/index.md` for the home page) is served as is. Pages without a file keep the converted markdown. Responses say which one was served: `X-Markdown-Source: hand-written` or `converted`.
+
+You don't have to start from scratch. Export the converted markdown, edit it, and check it later:
+
+```bash
+npx agent-ready pages http://localhost:3000                  # every page in your sitemap → agent/<path>.md
+npx agent-ready pages http://localhost:3000 --only /pricing  # just one page
+npx agent-ready pages http://localhost:3000 --check          # exit 1 if an HTML page changed after you exported it
+```
+
+Each exported file records a `source_sha256` of the converted markdown in its frontmatter (it is stripped before serving). `--check` compares it with what the page converts to now, so a pricing change on the HTML page fails CI until you update the markdown too. Agents should get the same facts people do.
+
+### Preview
+
+Open `/agent-ready/.preview` while `next dev` runs. It lists every page with its markdown source, token count, size against the HTML and render time, and flags pages that convert to almost nothing (usually client-rendered). Click a page to see it next to the markdown agents get. The preview is off in production unless you set `preview: true`; it shows only public pages and is `noindex`.
 
 ## Options
 
@@ -95,12 +110,16 @@ With `dir`, a file at `agent/<path>.md` (`agent/index.md` for the home page) is 
 | `llmsTxt` | boolean: you serve /llms.txt (adds `rel="describedby"`, lists it in discovery files) | `true` |
 | `linkHeader` | boolean: discovery `Link` headers on HTML pages | `true` |
 | `serveMarkdownToBots` | user-agent substrings that get markdown without asking | `[]` |
+| `cacheTtl` | seconds the server keeps converted markdown and generated files in memory (`0` turns it off) | `60` |
+| `preview` | boolean: serve `/agent-ready/.preview` | on in development |
 
 ## How it works
 
 - `withAgent` adds `beforeFiles` rewrites. Markdown requests (`.md` suffix, or an `Accept` header that prefers `text/markdown`) and the generated files go to one internal route. Your pages and your own rewrites are untouched.
 - The route fetches the page's HTML from the same origin, extracts the main content with Mozilla Readability and converts it with Turndown (tables, code blocks with language, absolute links). Navigation, footers and cookie banners are dropped.
 - `Accept` q-values are respected: `text/markdown;q=0` or `text/html` ranked higher gets HTML.
+- Results are cached in memory for `cacheTtl` seconds (LRU, 500 entries, keyed by path, query and `Accept-Language`), and concurrent requests for the same file share one generation. On the example app a cached markdown page answers in 2.5 to 4 ms; an uncached conversion takes 7 to 22 ms. Every response has a `Server-Timing` header.
+- The internal fetch sends no cookies or auth headers, so a signed-in visitor's private data never ends up in markdown or in the cache.
 - It works with `basePath`, function configs and your existing rewrites and headers.
 
 ## Agent-readiness scores
@@ -119,7 +138,24 @@ npx agent-ready check https://your-site.com/pricing
 npx agent-ready check https://your-site.com --json --min 80   # for CI
 ```
 
-It checks markdown by `Accept` and by `.md`, `llms.txt`, robots.txt AI bot blocks, JSON-LD, the markdown `Link` header and how much text is server-rendered (with Playwright, if it is installed).
+It runs 12 weighted checks and tells you how to fix each lost point:
+
+| Check | Points |
+| --- | --- |
+| Markdown via `Accept: text/markdown` | 20 |
+| `/llms.txt` with a title and links | 15 |
+| Markdown via `.md` URL | 10 |
+| robots.txt allows the main AI crawlers | 10 |
+| JSON-LD structured data | 8 |
+| Content is server-rendered (needs Playwright, skipped otherwise) | 8 |
+| Markdown responses send `Vary: Accept` and a canonical `Link` | 5 |
+| Content Signal in robots.txt or headers | 5 |
+| `/sitemap.xml` or `/sitemap.md` | 5 |
+| Unknown URLs return a real 404 | 5 |
+| Agent Skills discovery index | 5 |
+| Markdown alternate link on the HTML page | 4 |
+
+Exit codes: `0` ok, `1` below `--min`, `2` the URL could not be fetched.
 
 ## FAQ
 
@@ -133,6 +169,8 @@ It checks markdown by `Accept` and by `.md`, `llms.txt`, robots.txt AI bot block
 
 ## Roadmap
 
+- Build-time markdown for static pages (no conversion at request time).
+- `agent-ready check --crawl` to score every page in the sitemap.
 - v0.2: WebMCP. Turn server actions into tools agents can call: `agentTool(action, { description, schema })`.
 - Adapters for Astro, Remix and plain Node.
 

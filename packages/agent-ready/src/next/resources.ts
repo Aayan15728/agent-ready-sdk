@@ -19,6 +19,7 @@ import { CACHE_CONTROL, contentSignalValue } from "./config.js";
 import { context, fetchHtml, pageUrl, resolvePaths } from "./llms.js";
 import { extractMeta } from "../core/index.js";
 import { mapLimit } from "./http.js";
+import { cachedText } from "./cache.js";
 import type { AiBotStance, ResolvedAgentReadyOptions } from "./types.js";
 
 export const RESOURCE_KINDS = ["robots", "sitemap-md", "skills", "skill-md", "ard", "api-catalog", "openapi"] as const;
@@ -71,7 +72,10 @@ export async function serveResource(kind: ResourceKind, request: Request, config
     case "robots":
       return respond(buildRobotsTxt(config), PLAIN);
     case "sitemap-md":
-      return respond(await buildSitemapMd(request, config), MARKDOWN, signalHeaders(config));
+      return cachedText(request, "sitemap-md", config.cacheTtl, async () => ({
+        body: await buildSitemapMd(request, config),
+        headers: { "Content-Type": MARKDOWN, ...signalHeaders(config) },
+      }));
     case "skills": {
       const skill = buildSkillMd(config);
       return json(buildSkillsIndex(config, skill), "application/json");
@@ -314,10 +318,18 @@ export async function readOverride(config: ResolvedAgentReadyOptions, path: stri
   const file = resolve(join(root, `${rel}.md`));
   if (!file.startsWith(root + sep)) return null;
   try {
-    return await readFile(file, "utf8");
+    return stripSourceHash(await readFile(file, "utf8"));
   } catch {
     return null;
   }
+}
+
+/** Removes the `source_sha256` bookkeeping line `agent-ready pages` adds; agents don't need it. */
+export function stripSourceHash(md: string): string {
+  const m = /^---\n([\s\S]*?)\n---/.exec(md);
+  if (!m) return md;
+  const kept = m[1]!.split("\n").filter((l) => !/^source_sha256:/.test(l));
+  return `---\n${kept.join("\n")}\n---${md.slice(m[0].length)}`;
 }
 
 // ---------------------------------------------------------------------------------------------

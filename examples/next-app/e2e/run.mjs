@@ -579,6 +579,39 @@ async function runAssertions() {
     assert(sm.status === 200 && /\]\(http:\/\/localhost:\d+\/pricing\.md\)/.test(sm.body), "sitemap.md should link .md pages", snippet(sm.body));
   });
 
+  await test("Markdown responses carry an ETag and answer If-None-Match with 304", async () => {
+    const first = await get("/blog/hello-world", { accept: "text/markdown" });
+    assertMarkdown(first);
+    const etag = header(first, "etag");
+    assert(/^W\/"/.test(etag), `expected a weak ETag, got "${etag}"`);
+    assert(header(first, "server-timing") !== "", "missing Server-Timing");
+    const again = await get("/blog/hello-world", { accept: "text/markdown", "if-none-match": etag });
+    assert(again.status === 304 && again.body === "", `expected an empty 304, got ${again.status}`);
+    const llms = await get("/llms.txt");
+    const llms304 = await get("/llms.txt", { "if-none-match": header(llms, "etag") });
+    assert(llms304.status === 304, `llms.txt: expected 304, got ${llms304.status}`);
+  });
+
+  await test("Preview page lists every page and shows a side-by-side view", async () => {
+    const list = await get("/agent-ready/.preview");
+    assert(list.status === 200 && isHtml(list), `status ${list.status} ${contentType(list)}`);
+    for (const p of ["/pricing", "/blog/hello-world", "hand-written"]) assert(list.body.includes(p), `preview list missing ${p}`);
+    assert(/noindex/.test(list.body) || /noindex/.test(header(list, "x-robots-tag")), "preview should be noindex");
+    const detail = await get("/agent-ready/.preview?path=/pricing");
+    assert(detail.status === 200 && detail.body.includes("<iframe") && detail.body.includes("Hand-written for agents"), "detail view should show the page and its markdown");
+  });
+
+  await test("agent-ready check passes the agent-discovery checks", async ({ note }) => {
+    assert(existsSync(cliPath), `CLI not built: ${cliPath}`);
+    const { json, stdout } = runCli(`${BASE}/blog/hello-world`);
+    const checks = Array.isArray(json?.checks) ? json.checks : [];
+    for (const id of ["markdown-headers", "content-signal", "sitemap", "not-found", "agent-skills"]) {
+      const c = checks.find((x) => x.id === id);
+      assert(c && c.status === "pass", `${id}: ${c ? `${c.status}: ${c.detail}` : "missing"}`, snippet(stdout, 1500));
+    }
+    note(`score: ${json?.score}`);
+  });
+
   await test("agent-ready check on the blog post scores >= 80", async ({ note }) => {
     assert(existsSync(cliPath), `CLI not built: ${cliPath}`);
     const { json, exitCode, stdout } = runCli(`${BASE}/blog/hello-world`);
