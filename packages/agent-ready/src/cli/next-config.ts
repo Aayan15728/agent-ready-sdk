@@ -19,8 +19,8 @@ export const NEXT_CONFIG_FILES = [
   "next.config.cjs",
 ] as const;
 
-const IMPORT_ESM = `import { withAgent } from "agent-ready/next";`;
-const IMPORT_CJS = `const { withAgent } = require("agent-ready/next");`;
+const IMPORT_ESM = `import { withAgent } from "@aayan91/agent-ready/next";`;
+const IMPORT_CJS = `const { withAgent } = require("@aayan91/agent-ready/next");`;
 
 /** Code for the withAgent options object literal (multi-line, 2-space indented, no trailing newline). */
 export interface GeneratedFiles {

@@ -1,5 +1,5 @@
 {
-  "name": "agent-ready",
+  "name": "@aayan91/agent-ready",
   "version": "0.1.0",
   "description": "Make your website readable by AI agents: markdown for every page, llms.txt, robots.txt AI rules, Content Signals and a read-only MCP server. Next.js and Node.js.",
   "license": "MIT",
@@ -100,5 +100,8 @@
   ],
   "engines": {
     "node": ">=20"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

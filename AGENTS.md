@@ -2,7 +2,7 @@
 
 Notes for coding agents working on this repository.
 
-**Using agent-ready in another project?** Follow [`skills/agent-ready/SKILL.md`](skills/agent-ready/SKILL.md), or run `npx agent-ready skill` there.
+**Using agent-ready in another project?** Follow [`skills/agent-ready/SKILL.md`](skills/agent-ready/SKILL.md), or run `npx @aayan91/agent-ready skill` there.
 
 ## Layout
 
@@ -16,9 +16,9 @@ Notes for coding agents working on this repository.
 
 ```bash
 pnpm install
-pnpm --filter agent-ready test        # unit tests (vitest)
-pnpm --filter agent-ready typecheck
-pnpm --filter agent-ready build       # tsup; needs TypeScript 6 for the .d.ts build
+pnpm --filter @aayan91/agent-ready test        # unit tests (vitest)
+pnpm --filter @aayan91/agent-ready typecheck
+pnpm --filter @aayan91/agent-ready build       # tsup; needs TypeScript 6 for the .d.ts build
 cd examples/next-app && pnpm build && node e2e/run.mjs   # end to end against next start
 ```
 

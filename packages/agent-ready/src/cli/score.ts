@@ -106,7 +106,7 @@ export interface CheckResult {
   how?: string;
   /** Rough time to fix by hand. */
   effort?: string;
-  /** `npx agent-ready init` fixes it. */
+  /** `npx @aayan91/agent-ready init` fixes it. */
   autoFix?: boolean;
   data?: Record<string, unknown>;
 }

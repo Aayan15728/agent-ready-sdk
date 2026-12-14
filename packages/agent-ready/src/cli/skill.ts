@@ -24,7 +24,7 @@ command audits any URL and says what failed, why, where (which file in this proj
 If the site is live, take a baseline from the project folder so you can show a before and after:
 
 \`\`\`bash
-npx agent-ready@latest check https://THEIR-DOMAIN --report
+npx @aayan91/agent-ready@latest check https://THEIR-DOMAIN --report
 \`\`\`
 
 This writes \`.agent-ready/report.md\`, \`scores.json\` and \`badge.svg\`. The next \`--report\` run compares with it.
@@ -34,7 +34,7 @@ pages missing from \`exclude\`, \`"use client"\` pages, a localhost siteUrl, pag
 dynamic pages that never call \`notFound()\`:
 
 \`\`\`bash
-npx agent-ready@latest audit --no-live
+npx @aayan91/agent-ready@latest audit --no-live
 \`\`\`
 
 ## 2. Ask only what you can't find out
@@ -54,7 +54,7 @@ is still unknown:
 ### Next.js (App Router)
 
 \`\`\`bash
-npx agent-ready@latest init --yes --site-url https://THEIR-DOMAIN
+npx @aayan91/agent-ready@latest init --yes --site-url https://THEIR-DOMAIN
 \`\`\`
 
 It installs the package, wraps next.config with \`withAgent()\` and creates one file,
@@ -66,21 +66,21 @@ If init can't edit next.config (a function config, say), wrap it by hand and cre
 
 \`\`\`ts
 // next.config.ts
-import { withAgent } from "agent-ready/next";
+import { withAgent } from "@aayan91/agent-ready/next";
 export default withAgent(nextConfig, { siteUrl: "https://THEIR-DOMAIN" });
 
 // app/agent-ready/[[...path]]/route.ts, exactly:
-export { GET, POST, OPTIONS } from "agent-ready/next/route";
+export { GET, POST, OPTIONS } from "@aayan91/agent-ready/next/route";
 \`\`\`
 
 ### Express / any Node.js server
 
 \`\`\`bash
-npm install agent-ready
+npm install @aayan91/agent-ready
 \`\`\`
 
 \`\`\`ts
-import { agentReady } from "agent-ready/node";
+import { agentReady } from "@aayan91/agent-ready/node";
 app.use(agentReady({ siteUrl: "https://THEIR-DOMAIN", exclude: ["/admin/**"] }));
 \`\`\`
 
@@ -89,7 +89,7 @@ Register it before the routes that render HTML and before static file middleware
 
 ### Other stacks (Astro, Vite SPA, static hosting, PHP...)
 
-The SDK doesn't run there. Still run \`npx agent-ready check <url>\`: its Why/How for each check is
+The SDK doesn't run there. Still run \`npx @aayan91/agent-ready check <url>\`: its Why/How for each check is
 stack-neutral, and you implement the files by hand. If a Node server (Express) serves the built site, use
 the Node adapter.
 
@@ -116,8 +116,8 @@ Apply the answers from step 2. Only \`siteUrl\` is required.
 With the dev server (or \`next start\`) running, from the project folder:
 
 \`\`\`bash
-npx agent-ready audit                     # code checks + live checks on localhost:3000
-npx agent-ready check http://localhost:3000 --report
+npx @aayan91/agent-ready audit                     # code checks + live checks on localhost:3000
+npx @aayan91/agent-ready check http://localhost:3000 --report
 curl -H "Accept: text/markdown" http://localhost:3000/
 \`\`\`
 
@@ -131,18 +131,18 @@ each page with its markdown.
 For pages whose converted markdown isn't good enough (pricing, docs landing pages), hand-write it:
 
 \`\`\`bash
-npx agent-ready pages http://localhost:3000 --only /pricing   # writes agent/pricing.md
+npx @aayan91/agent-ready pages http://localhost:3000 --only /pricing   # writes agent/pricing.md
 \`\`\`
 
 Set \`markdown: { dir: "agent" }\`, keep the facts identical to the HTML page, and add
-\`npx agent-ready pages <url> --check\` to CI: it fails when the HTML page changes after the export.
+\`npx @aayan91/agent-ready pages <url> --check\` to CI: it fails when the HTML page changes after the export.
 
 ## 6. Report back
 
 Tell the user: the score before and after (from \`.agent-ready/report.md\`), the files you changed, what is
 now served (\`/llms.txt\`, \`/sitemap.md\`, \`/mcp\`...), what's left that needs their decision, and how to turn
 any part off. Mention that \`init\` added a git post-commit hook: every commit prints the code score and the next
-fix (\`npx agent-ready hooks uninstall\` removes it). Suggest \`npx agent-ready check <url> --min 80\` in CI.
+fix (\`npx @aayan91/agent-ready hooks uninstall\` removes it). Suggest \`npx @aayan91/agent-ready check <url> --min 80\` in CI.
 
 ## Gotchas
 

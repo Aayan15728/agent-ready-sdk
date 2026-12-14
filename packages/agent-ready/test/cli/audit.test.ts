@@ -11,14 +11,14 @@ import { cleanupFixtures, createTestIo, fixture, NEXT_PKG } from "./helpers.js";
 
 afterAll(cleanupFixtures);
 
-const WIRED_CONFIG = `import { withAgent } from "agent-ready/next";
+const WIRED_CONFIG = `import { withAgent } from "@aayan91/agent-ready/next";
 export default withAgent({}, {
   siteUrl: "https://acme.dev",
   exclude: ["/dashboard/**"],
   // Turn off with robots: false or sitemap: false.
 });
 `;
-const ROUTE = `export { GET, POST, OPTIONS } from "agent-ready/next/route";\n`;
+const ROUTE = `export { GET, POST, OPTIONS } from "@aayan91/agent-ready/next/route";\n`;
 
 function goodSite(extra: Record<string, string> = {}): string {
   return fixture({
@@ -49,7 +49,7 @@ describe("audit: code checks", () => {
 
   it("finds what a live scan can't: private pages, client pages, localhost siteUrl, missing descriptions", () => {
     const dir = goodSite({
-      "next.config.ts": `import { withAgent } from "agent-ready/next";\nexport default withAgent({}, { siteUrl: "http://localhost:3000" });\n`,
+      "next.config.ts": `import { withAgent } from "@aayan91/agent-ready/next";\nexport default withAgent({}, { siteUrl: "http://localhost:3000" });\n`,
       "app/(app)/settings/billing/page.tsx": `export default function P() { return null; }\n`,
       "app/pricing/page.tsx": `"use client";\nexport default function P() { return <h1>Pricing</h1>; }\n`,
     });
@@ -68,7 +68,7 @@ describe("audit: code checks", () => {
   });
 
   it("treats an env var siteUrl with a localhost fallback as a warning unless a production env file sets it", () => {
-    const config = `import { withAgent } from "agent-ready/next";\nexport default withAgent({}, { siteUrl: process.env.SITE_URL ?? "http://localhost:3000", exclude: ["/dashboard/**"] });\n`;
+    const config = `import { withAgent } from "@aayan91/agent-ready/next";\nexport default withAgent({}, { siteUrl: process.env.SITE_URL ?? "http://localhost:3000", exclude: ["/dashboard/**"] });\n`;
     const warn = auditProject(goodSite({ "next.config.ts": config })).checks.find((c) => c.id === "site-url")!;
     expect(warn.status).toBe("warn");
     expect(warn.detail).toContain("SITE_URL");
@@ -108,7 +108,7 @@ describe("audit: code checks", () => {
   it("audits the Node adapter setup", () => {
     const dir = fixture({
       "package.json": JSON.stringify({ name: "api", dependencies: { express: "5.0.0" } }),
-      "server.js": `import { agentReady } from "agent-ready/node";\napp.use(agentReady({ siteUrl: "https://acme.dev" }));\n`,
+      "server.js": `import { agentReady } from "@aayan91/agent-ready/node";\napp.use(agentReady({ siteUrl: "https://acme.dev" }));\n`,
     });
     const a = auditProject(dir);
     expect(a.stack).toBe("node");
@@ -145,7 +145,7 @@ describe("audit command", () => {
   it("points other projects at `check <url>`", async () => {
     const io = createTestIo({ cwd: fixture({ "README.md": "x" }) });
     expect(await main(["audit", "--no-live"], { io })).toBe(0);
-    expect(io.text()).toContain("npx agent-ready check <url>");
+    expect(io.text()).toContain("npx @aayan91/agent-ready check <url>");
   });
 
   describe("with a dev server", () => {
@@ -229,7 +229,7 @@ describe("git hook", { timeout: 60_000 }, () => {
     expect(await main(["hooks", "install"], { io })).toBe(0);
     git(dir, "add", "-A");
     git(dir, "commit", "-qm", "one");
-    // The hook calls `npx --no-install agent-ready audit --hook`; run that step directly.
+    // The hook calls `npx --no-install @aayan91/agent-ready audit --hook`; run that step directly.
     const first = createTestIo({ cwd: dir });
     await main(["audit", "--hook", "--no-live"], { io: first });
     expect(first.text()).toMatch(/agent-ready {2}code \d+\/100/);

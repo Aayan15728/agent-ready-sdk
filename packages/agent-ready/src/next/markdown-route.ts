@@ -1,7 +1,7 @@
 /**
  * Route handler for `app/agent-ready/[[...path]]/route.ts`:
  *
- *   export { GET, POST, OPTIONS } from "agent-ready/next/route";
+ *   export { GET, POST, OPTIONS } from "@aayan91/agent-ready/next/route";
  *
  * No `dynamic` export on purpose: a re-exported GET does not carry segment config, `dynamic` is
  * rejected when `cacheComponents` is enabled (Next 16), and GET route handlers are dynamic by default

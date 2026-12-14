@@ -572,7 +572,7 @@ function renderFixes(report: CheckReport, c: Colors, project?: Project, shellCwd
   const auto = lost.filter((ch) => ch.autoFix);
   if (auto.length > 1) {
     const pts = auto.reduce((n, ch) => n + ch.weight - ch.points, 0);
-    out.push(`  ${c.green("→")} ${c.bold("npx agent-ready init")} fixes ${auto.length} of these (up to +${pts} points) in one step.`);
+    out.push(`  ${c.green("→")} ${c.bold("npx @aayan91/agent-ready init")} fixes ${auto.length} of these (up to +${pts} points) in one step.`);
   }
   const undeployed = project?.wired ? lost.filter((ch) => SDK_CHECKS.includes(ch.id)) : [];
   if (undeployed.length > 1) {
@@ -585,7 +585,7 @@ function renderFixes(report: CheckReport, c: Colors, project?: Project, shellCwd
   const pad8 = "              ";
   lost.forEach((ch, i) => {
     const gain = `+${ch.weight - ch.points}`;
-    const meta = [ch.effort ? `~${ch.effort}` : "", ch.autoFix ? "auto-fix: npx agent-ready init" : ""].filter(Boolean).join(" · ");
+    const meta = [ch.effort ? `~${ch.effort}` : "", ch.autoFix ? "auto-fix: npx @aayan91/agent-ready init" : ""].filter(Boolean).join(" · ");
     out.push("");
     out.push(`  ${String(i + 1).padStart(2)}. ${c.green(gain.padStart(3))}  ${c.bold(ch.label)}${meta ? c.dim(`  ${meta}`) : ""}`);
     out.push(`       ${c.dim("What ")}  ${ch.detail}`);

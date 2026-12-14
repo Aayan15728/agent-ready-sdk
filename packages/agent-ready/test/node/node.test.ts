@@ -42,7 +42,7 @@ afterAll(async () => {
   else process.env[CONFIG_ENV] = prev;
 });
 
-describe("agent-ready/node", () => {
+describe("@aayan91/agent-ready/node", () => {
   it("serves markdown by Accept and by .md, and HTML otherwise with discovery headers", async () => {
     const md = await fetch(`${base}/pricing`, { headers: { accept: "text/markdown" } });
     expect(md.headers.get("content-type")).toContain("text/markdown");
@@ -88,7 +88,7 @@ describe("agent-ready/node", () => {
   });
 });
 
-describe("agent-ready/node without a sitemap", () => {
+describe("@aayan91/agent-ready/node without a sitemap", () => {
   it("finds pages by crawling links and serves a generated sitemap.xml", async () => {
     // Pages link to each other; the app has no sitemap.xml of its own.
     ownSitemap = false;

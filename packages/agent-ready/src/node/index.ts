@@ -2,7 +2,7 @@
  * agent-ready for any Node.js server: Express, Connect, Fastify (via middie), Polka or plain `http`.
  *
  *   import express from "express";
- *   import { agentReady } from "agent-ready/node";
+ *   import { agentReady } from "@aayan91/agent-ready/node";
  *
  *   const app = express();
  *   app.use(agentReady({ siteUrl: "https://your-site.com" }));

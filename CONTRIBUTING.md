@@ -2,8 +2,8 @@
 
 ```bash
 pnpm install
-pnpm --filter agent-ready test        # unit tests (vitest)
-pnpm --filter agent-ready build       # tsup -> dist/
+pnpm --filter @aayan91/agent-ready test        # unit tests (vitest)
+pnpm --filter @aayan91/agent-ready build       # tsup -> dist/
 pnpm --filter next-app e2e            # builds the example app and runs end-to-end checks
 ```
 

@@ -10,7 +10,7 @@ export function readVersion(): string {
   try {
     const raw = readFileSync(new URL("../../package.json", import.meta.url), "utf8");
     const pkg = JSON.parse(raw) as { name?: unknown; version?: unknown };
-    if (pkg.name === "agent-ready" && typeof pkg.version === "string") return pkg.version;
+    if ((pkg.name === "@aayan91/agent-ready" || pkg.name === "agent-ready") && typeof pkg.version === "string") return pkg.version;
   } catch {
     // fall through
   }

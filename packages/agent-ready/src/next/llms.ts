@@ -1,7 +1,7 @@
 /**
  * Route handler factories for `app/llms.txt/route.ts` and `app/llms-full.txt/route.ts`:
  *
- *   import { llmsTxt } from "agent-ready/next";
+ *   import { llmsTxt } from "@aayan91/agent-ready/next";
  *   export const GET = llmsTxt({ title: "Acme", description: "..." });
  *
  * Pages come from `routes` or from the same-origin /sitemap.xml. Every page is fetched from the

@@ -113,7 +113,7 @@ export function reportMarkdown(report: CheckReport, comparison: Comparison | nul
     const auto = lost.filter((ch) => ch.autoFix);
     if (auto.length > 1) {
       lines.push("");
-      lines.push(`\`npx agent-ready init\` fixes ${auto.length} of these in one step: ${auto.map((a) => a.label).join(", ")}.`);
+      lines.push(`\`npx @aayan91/agent-ready init\` fixes ${auto.length} of these in one step: ${auto.map((a) => a.label).join(", ")}.`);
     }
     lost.forEach((ch, i) => {
       lines.push("");
@@ -122,7 +122,7 @@ export function reportMarkdown(report: CheckReport, comparison: Comparison | nul
       lines.push(`- **What:** ${ch.detail}`);
       if (ch.why) lines.push(`- **Why:** ${ch.why}`);
       if (ch.where?.length) lines.push(`- **Where:** ${ch.where.map((w) => (w.includes(" ") ? w : `\`${w}\``)).join(", ")}`);
-      if (ch.effort || ch.autoFix) lines.push(`- **Effort:** ${[ch.effort ? `~${ch.effort}` : "", ch.autoFix ? "fixed by `npx agent-ready init`" : ""].filter(Boolean).join(", ")}`);
+      if (ch.effort || ch.autoFix) lines.push(`- **Effort:** ${[ch.effort ? `~${ch.effort}` : "", ch.autoFix ? "fixed by `npx @aayan91/agent-ready init`" : ""].filter(Boolean).join(", ")}`);
       const how = ch.how ?? ch.fix;
       if (how) {
         const [head, ...rest] = how.split("\n");

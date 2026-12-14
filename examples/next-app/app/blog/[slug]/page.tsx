@@ -1,4 +1,4 @@
-import { AgentLinks } from "agent-ready/next";
+import { AgentLinks } from "@aayan91/agent-ready/next";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";

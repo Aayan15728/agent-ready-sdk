@@ -249,7 +249,7 @@ export async function main(argv: string[], deps: MainDeps = {}): Promise<number>
       return 0;
     }
     if (action === "status" || action === undefined) {
-      io.out(hookInstalled(cwd) ? "The post-commit audit is installed.\n" : "The post-commit audit is not installed. Add it with: npx agent-ready hooks install\n");
+      io.out(hookInstalled(cwd) ? "The post-commit audit is installed.\n" : "The post-commit audit is not installed. Add it with: npx @aayan91/agent-ready hooks install\n");
       return 0;
     }
     return usageError(io, `unknown hooks action "${action}" (install, uninstall or status)`);

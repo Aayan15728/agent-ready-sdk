@@ -252,7 +252,7 @@ export function auditProject(cwd: string): CodeAudit {
     const routeFile = ["ts", "js", "tsx", "jsx"].map((e) => `${appDir}/agent-ready/[[...path]]/route.${e}`).find((f) => existsSync(join(root, f)));
     const routeSrc = read(root, routeFile ?? null);
     const routeOk = /agent-ready\/next\/route/.test(routeSrc) && /\bPOST\b/.test(routeSrc);
-    const setupHow = "Run `npx agent-ready init`.";
+    const setupHow = "Run `npx @aayan91/agent-ready init`.";
     const setupWhy = "Without withAgent() and the route file, agents get HTML only: no markdown, llms.txt, robots rules or MCP server.";
     if (p.wired && routeOk) checks.push(check("setup", 1, `withAgent() in ${configFile}, ${routeFile}`));
     else if (p.wired) {
@@ -260,7 +260,7 @@ export function auditProject(cwd: string): CodeAudit {
         check("setup", routeFile ? 0.7 : 0.5, routeFile ? `${routeFile} doesn't export POST (the MCP server needs it)` : `no ${appDir}/agent-ready/[[...path]]/route.ts`, {
           why: setupWhy,
           where: [routeFile ?? `${appDir}/agent-ready/[[...path]]/route.ts`],
-          how: `${setupHow} It writes: export { GET, POST, OPTIONS } from "agent-ready/next/route";`,
+          how: `${setupHow} It writes: export { GET, POST, OPTIONS } from "@aayan91/agent-ready/next/route";`,
           effort: "1 min",
           autoFix: true,
         }),
@@ -305,7 +305,7 @@ export function auditProject(cwd: string): CodeAudit {
         check("client-pages", 1 - client.length / content.length, `"use client" pages: ${list(client.map((c) => c.route))}`, {
           why: "A page marked \"use client\" renders its text in the browser. Agents don't run JavaScript, so its markdown comes out nearly empty.",
           where: client.slice(0, 4).map((c) => c.file),
-          how: "Keep the page a Server Component and move the interactive parts into small \"use client\" components it imports. Or hand-write its markdown: npx agent-ready pages http://localhost:3000 --only " + client[0]!.route,
+          how: "Keep the page a Server Component and move the interactive parts into small \"use client\" components it imports. Or hand-write its markdown: npx @aayan91/agent-ready pages http://localhost:3000 --only " + client[0]!.route,
           effort: "30 min",
         }),
       );
@@ -350,7 +350,7 @@ export function auditProject(cwd: string): CodeAudit {
         }),
       );
     } else {
-      checks.push(check("sitemap", 0, "no sitemap", { why: "Agents and llms.txt find pages through the sitemap.", where: [`${appDir}/sitemap.ts`], how: "Add app/sitemap.ts, or run `npx agent-ready init` to have one generated.", effort: "10 min" }));
+      checks.push(check("sitemap", 0, "no sitemap", { why: "Agents and llms.txt find pages through the sitemap.", where: [`${appDir}/sitemap.ts`], how: "Add app/sitemap.ts, or run `npx @aayan91/agent-ready init` to have one generated.", effort: "10 min" }));
     }
 
     const dynamic = content.filter((pg) => /\[[^\]]+\]/.test(pg.route));
@@ -373,7 +373,7 @@ export function auditProject(cwd: string): CodeAudit {
         : check("setup", 0, `agentReady() is not in ${server}`, {
             why: "Without the middleware, agents get HTML only: no markdown, llms.txt, robots rules or MCP server.",
             where: [server],
-            how: 'import { agentReady } from "agent-ready/node";\napp.use(agentReady({ siteUrl: "https://your-site.com" }));',
+            how: 'import { agentReady } from "@aayan91/agent-ready/node";\napp.use(agentReady({ siteUrl: "https://your-site.com" }));',
             effort: "2 min",
           }),
     );
@@ -481,7 +481,7 @@ function fixesOf(audit: CodeAudit, live: CheckReport | null): Fix[] {
         label: "Dev server isn't running this code (live)",
         detail: `${stale.length} checks agent-ready answers fail on ${host}`,
         why: "agent-ready is set up in the code, but the server answered without it: it was started before the setup, or it's another app.",
-        how: `Restart the dev server, then run npx agent-ready audit again. Wrong port? Pass --url http://localhost:<port>.`,
+        how: `Restart the dev server, then run npx @aayan91/agent-ready audit again. Wrong port? Pass --url http://localhost:<port>.`,
       });
     }
   }
@@ -531,7 +531,7 @@ export async function runAudit(opts: AuditCommandOptions, io: CliIo): Promise<nu
   }
 
   if (audit.stack === "other" && !live) {
-    if (!opts.hook) io.out(`${c.bold("agent-ready audit")}: no Next.js or Node.js server project here. Audit a live site instead: npx agent-ready check <url>\n`);
+    if (!opts.hook) io.out(`${c.bold("agent-ready audit")}: no Next.js or Node.js server project here. Audit a live site instead: npx @aayan91/agent-ready check <url>\n`);
     return 0;
   }
 
@@ -543,7 +543,7 @@ export async function runAudit(opts: AuditCommandOptions, io: CliIo): Promise<nu
       const where = f.where?.length ? c.dim(` → ${f.where[0]}`) : "";
       io.out(`  ${c.green(`+${f.gain}`.padStart(3))}  ${f.label}: ${f.detail}${where}\n`);
     }
-    if (fixes.length) io.out(c.dim(`  details and fixes: npx agent-ready audit\n`));
+    if (fixes.length) io.out(c.dim(`  details and fixes: npx @aayan91/agent-ready audit\n`));
     io.out("\n");
     return 0;
   }
@@ -563,7 +563,7 @@ export async function runAudit(opts: AuditCommandOptions, io: CliIo): Promise<nu
     io.out(`\n${c.bold("  Fix first (biggest gains first):")}\n`);
     const pad = "              ";
     fixes.forEach((f, i) => {
-      io.out(`\n  ${String(i + 1).padStart(2)}. ${c.green(`+${f.gain}`.padStart(3))}  ${c.bold(f.label)}${f.autoFix ? c.dim("  auto-fix: npx agent-ready init") : ""}\n`);
+      io.out(`\n  ${String(i + 1).padStart(2)}. ${c.green(`+${f.gain}`.padStart(3))}  ${c.bold(f.label)}${f.autoFix ? c.dim("  auto-fix: npx @aayan91/agent-ready init") : ""}\n`);
       io.out(`       ${c.dim("What ")}  ${f.detail}\n`);
       if (f.why) io.out(`       ${c.dim("Why  ")}  ${wrap(f.why, 84).join(`\n${pad}`)}\n`);
       if (f.where?.length) io.out(`       ${c.dim("Where")}  ${f.where.join(", ")}\n`);

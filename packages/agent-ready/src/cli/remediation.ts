@@ -62,7 +62,7 @@ export function detectProject(cwd: string): Project {
     return none;
   }
   const deps = { ...pkg.dependencies, ...pkg.devDependencies };
-  const installed = "agent-ready" in deps;
+  const installed = "@aayan91/agent-ready" in deps || "agent-ready" in deps;
   if ("next" in deps) {
     const nextConfig = first(cwd, ext("next.config", ["ts", "mjs", "js", "cjs", "mts"]));
     const appDir = first(cwd, ["app", "src/app"]);
@@ -127,11 +127,11 @@ export interface Remedy {
   how: string;
   /** Rough time to fix by hand. */
   effort: string;
-  /** `npx agent-ready init` fixes it in this project. */
+  /** `npx @aayan91/agent-ready init` fixes it in this project. */
   autoFix: boolean;
 }
 
-const INIT = "npx agent-ready init";
+const INIT = "npx @aayan91/agent-ready init";
 
 function routeFile(p: Project): string {
   return `${p.appDir ?? "app"}/agent-ready/[[...path]]/route.ts`;
@@ -145,7 +145,7 @@ function serverFile(p: Project): string {
   return p.server ?? "your server entry (server.ts)";
 }
 
-const NODE_SNIPPET = `import { agentReady } from "agent-ready/node";
+const NODE_SNIPPET = `import { agentReady } from "@aayan91/agent-ready/node";
 app.use(agentReady({ siteUrl: "https://example.com", siteName: "Example" }));  // before your routes`;
 
 /**
@@ -239,7 +239,7 @@ function remedy(id: CheckId, p: Project, data: Record<string, unknown>, next: bo
         why: "A Link header or <link rel=\"alternate\" type=\"text/markdown\"> tells an agent that landed on the HTML where the markdown version is.",
         where: sdkWhere.length ? sdkWhere : ["response headers or <head>"],
         how: sdkFixes
-          ? setup("Check `linkHeader` is not false, or render <AgentLinks /> from \"agent-ready/next\" in your layout.")
+          ? setup("Check `linkHeader` is not false, or render <AgentLinks /> from \"@aayan91/agent-ready/next\" in your layout.")
           : `Link: </page.md>; rel="alternate"; type="text/markdown"`,
         effort: "2 min",
         autoFix: next,
@@ -249,7 +249,7 @@ function remedy(id: CheckId, p: Project, data: Record<string, unknown>, next: bo
         why: "Most agents don't run JavaScript. Text that only appears after hydration is invisible to them (and to the HTML→markdown conversion).",
         where: next ? ["pages or components marked \"use client\" that fetch their content in the browser"] : ["client-side rendered views"],
         how: next
-          ? "Fetch data in Server Components (async components, no useEffect fetch) and keep \"use client\" for interactive leaves. For pages that must stay client-only, write a markdown twin with `npx agent-ready pages <url>`."
+          ? "Fetch data in Server Components (async components, no useEffect fetch) and keep \"use client\" for interactive leaves. For pages that must stay client-only, write a markdown twin with `npx @aayan91/agent-ready pages <url>`."
           : "Render the content on the server (SSR or static generation), or serve a hand-written markdown version for agents.",
         effort: "1 h+",
         autoFix: false,

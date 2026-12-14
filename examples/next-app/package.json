@@ -10,7 +10,7 @@
     "e2e": "node e2e/run.mjs"
   },
   "dependencies": {
-    "agent-ready": "workspace:*",
+    "@aayan91/agent-ready": "workspace:*",
     "next": "^16.5.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

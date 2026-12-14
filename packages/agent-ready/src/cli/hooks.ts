@@ -23,8 +23,8 @@ export function hookBlock(dir = ""): string {
   const cd = dir ? ` --cwd "${dir.split(sep).join("/")}"` : "";
   return `${START}
 # Code audit after each commit (prints the score and next fixes, never blocks the commit).
-# Remove with: npx agent-ready hooks uninstall
-npx --no-install agent-ready audit --hook${cd} 2>/dev/null || true
+# Remove with: npx @aayan91/agent-ready hooks uninstall
+npx --no-install @aayan91/agent-ready audit --hook${cd} 2>/dev/null || true
 ${END}`;
 }
 

@@ -1,5 +1,5 @@
 import type { NextConfig } from "next";
-import { withAgent } from "agent-ready/next";
+import { withAgent } from "@aayan91/agent-ready/next";
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,

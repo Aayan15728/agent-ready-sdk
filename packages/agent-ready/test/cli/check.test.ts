@@ -294,7 +294,7 @@ describe("check tailors fixes to the project", () => {
     const md = byId(report.checks, "markdown-accept");
     expect(md.where).toEqual(["next.config.mjs", "src/app/agent-ready/[[...path]]/route.ts"]);
     expect(md.autoFix).toBe(true);
-    expect(md.how).toContain("npx agent-ready init");
+    expect(md.how).toContain("npx @aayan91/agent-ready init");
     expect(byId(report.checks, "json-ld").where).toEqual(["src/app/layout.tsx"]);
     // The project's own robots.txt is where the robots and Content-Signal fixes go.
     expect(byId(report.checks, "robots").where).toEqual(["public/robots.txt"]);
@@ -307,7 +307,7 @@ describe("check tailors fixes to the project", () => {
   it("says to deploy when agent-ready is set up but the site does not serve it", async () => {
     const cwd = fixture({
       "package.json": NEXT_PKG,
-      "next.config.ts": 'import { withAgent } from "agent-ready/next";\nexport default withAgent({}, { siteUrl: "https://a.com" });\n',
+      "next.config.ts": 'import { withAgent } from "@aayan91/agent-ready/next";\nexport default withAgent({}, { siteUrl: "https://a.com" });\n',
     });
     const io = createTestIo({ cwd });
     await main(["check", badUrl], { io, loadPlaywright: noPlaywright });

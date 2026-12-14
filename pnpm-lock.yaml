@@ -10,7 +10,7 @@ importers:
 
   examples/next-app:
     dependencies:
-      agent-ready:
+      '@aayan91/agent-ready':
         specifier: workspace:*
         version: link:../../packages/agent-ready
       next:

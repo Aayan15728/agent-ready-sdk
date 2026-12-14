@@ -118,7 +118,7 @@ export function markdownRouteSource(): string {
   return [
     "// agent-ready: markdown pages, llms.txt, robots.txt, discovery files and the MCP server.",
     "// withAgent() in next.config sends those requests here. Nothing else to edit.",
-    `export { GET, POST, OPTIONS } from "agent-ready/next/route";`,
+    `export { GET, POST, OPTIONS } from "@aayan91/agent-ready/next/route";`,
     "",
   ].join("\n");
 }
@@ -127,7 +127,7 @@ export function llmsRouteSource(fn: "llmsTxt" | "llmsFullTxt", title: string, de
   const args = description
     ? `{\n  title: ${JSON.stringify(title)},\n  description: ${JSON.stringify(description)},\n}`
     : `{ title: ${JSON.stringify(title)} }`;
-  return [`import { ${fn} } from "agent-ready/next";`, "", `export const GET = ${fn}(${args});`, ""].join("\n");
+  return [`import { ${fn} } from "@aayan91/agent-ready/next";`, "", `export const GET = ${fn}(${args});`, ""].join("\n");
 }
 
 /** Work out every change `init` would make, without touching the disk. */
@@ -175,7 +175,7 @@ export function planInit(opts: InitOptions): InitPlan {
     done: [],
     warnings: [],
     manual: [],
-    hasAgentReadyDependency: Boolean(deps["agent-ready"]),
+    hasAgentReadyDependency: Boolean(deps["@aayan91/agent-ready"] ?? deps["agent-ready"]),
     packageManager: detectPackageManager(root),
   };
 
@@ -255,7 +255,7 @@ function mentionsAgentReady(text: string | null): boolean {
 }
 
 function installCommand(pm: InitPlan["packageManager"]): string {
-  return pm === "npm" ? "npm install agent-ready" : `${pm} add agent-ready`;
+  return pm === "npm" ? "npm install @aayan91/agent-ready" : `${pm} add @aayan91/agent-ready`;
 }
 
 /** Write planned changes. Refuses to clobber a file that changed since planning. */
@@ -353,7 +353,7 @@ export async function runInit(opts: InitOptions, io: CliIo): Promise<number> {
   for (const ch of changes) io.out(`${c.green("✓")} ${ch.kind === "create" ? "created" : "updated"} ${ch.rel}\n`);
   await finish(plan, opts, io);
   printManual(plan, io);
-  io.out(`\nThen start your app and run: ${c.cyan("npx agent-ready check http://localhost:3000")}\n`);
+  io.out(`\nThen start your app and run: ${c.cyan("npx @aayan91/agent-ready check http://localhost:3000")}\n`);
   return 0;
 }
 
@@ -375,7 +375,7 @@ async function finish(plan: InitPlan, opts: InitOptions, io: CliIo): Promise<voi
   if (opts.hooks !== false) {
     const r = installHook(plan.root);
     if (r.status === "installed" || r.status === "updated") {
-      io.out(`${c.green("✓")} added the git post-commit hook: every commit prints the agent-readiness score and the next fixes ${c.dim(`(${shortPath(plan.root, r.file)}; remove with npx agent-ready hooks uninstall)`)}\n`);
+      io.out(`${c.green("✓")} added the git post-commit hook: every commit prints the agent-readiness score and the next fixes ${c.dim(`(${shortPath(plan.root, r.file)}; remove with npx @aayan91/agent-ready hooks uninstall)`)}\n`);
     }
   }
   if (opts.skill) {

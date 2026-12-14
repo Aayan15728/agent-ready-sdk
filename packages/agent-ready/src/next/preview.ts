@@ -116,7 +116,7 @@ export async function servePreview(request: Request, config: ResolvedAgentReadyO
             )
             .join("")}</tbody>
         </table>
-        <p class="hint">Hand-write a page: <code>npx agent-ready pages ${esc(ctx.origin)} --only /pricing</code>, edit <code>${esc(config.markdown.dir ?? "agent")}/pricing.md</code> and set <code>markdown: { dir: "${esc(config.markdown.dir ?? "agent")}" }</code>.</p>
+        <p class="hint">Hand-write a page: <code>npx @aayan91/agent-ready pages ${esc(ctx.origin)} --only /pricing</code>, edit <code>${esc(config.markdown.dir ?? "agent")}/pricing.md</code> and set <code>markdown: { dir: "${esc(config.markdown.dir ?? "agent")}" }</code>.</p>
       </main>`;
   }
 
