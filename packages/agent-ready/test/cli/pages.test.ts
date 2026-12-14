@@ -2,7 +2,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fileForPath, hashMarkdown, pathForFile, readSourceHash, runPages, withSourceHash } from "../../src/cli/pages.js";
 import { createTestIo } from "./helpers.js";
@@ -29,12 +29,12 @@ describe("frontmatter hash helpers", () => {
 
 describe("path mapping", () => {
   it("maps paths to files and back, refusing escapes", () => {
-    expect(fileForPath("/r", "/")).toBe("/r/index.md");
-    expect(fileForPath("/r", "/docs/intro/")).toBe("/r/docs/intro.md");
+    expect(fileForPath("/r", "/")).toBe(resolve("/r", "index.md"));
+    expect(fileForPath("/r", "/docs/intro/")).toBe(resolve("/r", "docs", "intro.md"));
     expect(fileForPath("/r", "/../etc/passwd")).toBeNull();
     expect(fileForPath("/r", "/%2e%2e/x")).toBeNull();
-    expect(pathForFile("/r", "/r/index.md")).toBe("/");
-    expect(pathForFile("/r", "/r/docs/intro.md")).toBe("/docs/intro");
+    expect(pathForFile("/r", resolve("/r", "index.md"))).toBe("/");
+    expect(pathForFile("/r", resolve("/r", "docs", "intro.md"))).toBe("/docs/intro");
   });
 });
 

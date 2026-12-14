@@ -159,7 +159,8 @@ describe("implementation skill", () => {
   it("the repo copy matches the one the CLI writes", async () => {
     const { readFileSync } = await import("node:fs");
     const { SKILL_MD } = await import("../../src/cli/skill.js");
-    const repoCopy = readFileSync(new URL("../../../../skills/agent-ready/SKILL.md", import.meta.url), "utf8");
+    // Git on Windows may check the file out with CRLF line endings.
+    const repoCopy = readFileSync(new URL("../../../../skills/agent-ready/SKILL.md", import.meta.url), "utf8").replace(/\r\n/g, "\n");
     expect(repoCopy).toBe(SKILL_MD);
     expect(SKILL_MD).toMatch(/^---\nname: agent-ready\ndescription: .+\n---\n/);
   });

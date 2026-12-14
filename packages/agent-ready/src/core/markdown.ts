@@ -66,6 +66,8 @@ const LAZY_SRC_ATTRS = ["data-src", "data-lazy-src", "data-original", "data-url"
  * makes every link and image absolute, and prepends YAML frontmatter (title, description, url).
  */
 export function htmlToMarkdown(html: string, opts: HtmlToMarkdownOptions): MarkdownResult {
+  // CRLF (Windows servers, files saved on Windows) would leave "\r" inside code blocks.
+  html = html.replace(/\r\n?/g, "\n");
   const url = opts.url;
   const doc = parseDocument(html);
   const meta = extractMetaFromDocument(doc, url);

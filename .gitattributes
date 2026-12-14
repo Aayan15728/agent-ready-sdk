@@ -1,0 +1,4 @@
+# Keep LF line endings on every OS (Windows git would check out CRLF).
+* text=auto eol=lf
+*.png binary
+*.svg text eol=lf

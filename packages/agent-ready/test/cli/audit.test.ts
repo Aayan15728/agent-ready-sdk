@@ -172,7 +172,8 @@ describe("audit command", () => {
   });
 });
 
-describe("git hook", () => {
+// Spawning git is slow on Windows: give these tests room.
+describe("git hook", { timeout: 60_000 }, () => {
   const repo = () => {
     const dir = goodSite({ "app/pricing/page.tsx": `"use client";\nexport default () => null;\n` });
     git(dir, "init", "-q");
@@ -188,7 +189,8 @@ describe("git hook", () => {
     const text = readFileSync(file, "utf8");
     expect(text).toContain("echo mine");
     expect(text).toContain(HOOK_BLOCK);
-    expect(statSync(file).mode & 0o111).toBeTruthy();
+    // Windows has no executable bit; git for Windows runs the hook anyway.
+    if (process.platform !== "win32") expect(statSync(file).mode & 0o111).toBeTruthy();
     expect(uninstallHook(dir).status).toBe("removed");
     expect(readFileSync(file, "utf8")).toBe("#!/bin/sh\necho mine\n");
     expect(uninstallHook(dir).status).toBe("absent");

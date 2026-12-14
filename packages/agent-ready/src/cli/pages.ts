@@ -54,8 +54,10 @@ export function fileForPath(root: string, path: string): string | null {
   } catch {
     return null; // malformed percent-encoding, e.g. "/100%"
   }
-  const file = resolve(root, `${rel}.md`);
-  return file.startsWith(root + sep) ? file : null;
+  // resolve() the root too: on Windows "/r" becomes "C:\\r", and the check must compare like with like.
+  const base = resolve(root);
+  const file = resolve(base, `${rel}.md`);
+  return file.startsWith(base + sep) ? file : null;
 }
 
 export function pathForFile(root: string, file: string): string {
